@@ -16,18 +16,32 @@ export const WEBHOOK_RECAMBIOS =
  * Extrae el payload { factura, lineas, ... } de la respuesta del webhook n8n.
  */
 export function normalizarRespuestaFactura(data) {
+  if (data == null) return null
   let payload = data
   if (Array.isArray(data)) {
+    // Respond to Webhook → [ { factura, lineas, ... } ]
     payload =
-      data.find((x) => x && (x.lineas || x.factura)) ||
+      data.find((x) => x && (Array.isArray(x.lineas) || x.factura)) ||
+      data.find((x) => x && x.json && (x.json.lineas || x.json.factura))?.json ||
       data[0]?.json ||
       data[0] ||
       null
-  } else if (data?.json && (data.json.lineas || data.json.factura)) {
+  } else if (data.json && (data.json.lineas || data.json.factura)) {
     payload = data.json
   }
-  if (!payload) return null
-  if (!Array.isArray(payload.lineas)) payload.lineas = []
+  if (!payload || typeof payload !== 'object') return null
+  if (!Array.isArray(payload.lineas)) {
+    // a veces solo viene por_aviso / pedidos
+    if (Array.isArray(payload.pedidos)) {
+      const lineas = []
+      for (const p of payload.pedidos) {
+        if (Array.isArray(p.lineas)) lineas.push(...p.lineas)
+      }
+      payload = { ...payload, lineas }
+    } else {
+      payload = { ...payload, lineas: [] }
+    }
+  }
   return payload
 }
 
@@ -66,19 +80,49 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
     onStatus?.('Subiendo PDF a n8n y extrayendo recambios…')
     try {
       const formData = new FormData()
+      // Campo "data" = binaryPropertyName del Webhook y del Extract From File
       formData.append('data', pdfFile, pdfFile.name)
+
       const res = await fetch(WEBHOOK_RECAMBIOS, { method: 'POST', body: formData })
+      const rawText = await res.text()
+
       if (!res.ok) {
-        const txt = await res.text().catch(() => '')
-        throw new Error(`Webhook HTTP ${res.status}${txt ? `: ${txt.slice(0, 180)}` : ''}`)
-      }
-      const data = await res.json()
-      const payload = normalizarRespuestaFactura(data)
-      if (!payload || (!payload.lineas && !payload.factura)) {
         throw new Error(
-          'La respuesta de n8n no trae lineas/factura. Revisa el nodo Code y Respond to Webhook.'
+          `Webhook HTTP ${res.status}: ${(rawText || res.statusText || '').slice(0, 240)}`
         )
       }
+
+      if (!rawText || !rawText.trim()) {
+        throw new Error(
+          'n8n respondió vacío (200 sin cuerpo). Revisa el nodo "Extraer Data": ' +
+            'Input Binary Field debe ser "data". Activa el workflow y mira el historial de ejecución.'
+        )
+      }
+
+      let data
+      try {
+        data = JSON.parse(rawText)
+      } catch {
+        throw new Error(
+          'La respuesta no es JSON válido: ' + rawText.slice(0, 180)
+        )
+      }
+
+      const payload = normalizarRespuestaFactura(data)
+      if (!payload) {
+        throw new Error(
+          'JSON recibido pero sin factura/lineas. Revisa el nodo Code. Inicio respuesta: ' +
+            rawText.slice(0, 160)
+        )
+      }
+
+      if (!payload.lineas.length) {
+        throw new Error(
+          'n8n no extrajo ninguna línea de material. ¿Es un PDF de factura BSH? ' +
+            'Revisa la ejecución del nodo Code en n8n.'
+        )
+      }
+
       const result = importFromFacturaPayload(payload)
       if (isSupabaseConfigured && result.added > 0) {
         try {
@@ -92,7 +136,9 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
           )
         }
       } else if (result.added === 0 && result.skipped > 0) {
-        onStatus?.(`Todas las líneas de ${pdfFile.name} ya estaban importadas (${result.skipped}).`)
+        onStatus?.(
+          `Todas las líneas de ${pdfFile.name} ya estaban importadas (${result.skipped}).`
+        )
       } else {
         onStatus?.(
           `PDF procesado: ${result.added} líneas nuevas` +
