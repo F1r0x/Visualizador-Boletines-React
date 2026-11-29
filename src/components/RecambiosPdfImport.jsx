@@ -80,7 +80,7 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
         )
       }
       const result = importFromFacturaPayload(payload)
-      if (isSupabaseConfigured() && result.added > 0) {
+      if (isSupabaseConfigured && result.added > 0) {
         try {
           const r = await cloudUpsertRecambiosBatch(listRecambios())
           onStatus?.(
