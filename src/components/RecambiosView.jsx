@@ -64,7 +64,7 @@ export default function RecambiosView({ onChange }) {
   }, [onChange])
 
   const pushToCloud = useCallback(async () => {
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured) {
       setCloudMsg('Supabase no configurado (variables de entorno).')
       return
     }
@@ -84,7 +84,7 @@ export default function RecambiosView({ onChange }) {
   }, [refresh])
 
   const pullFromCloud = useCallback(async () => {
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured) {
       setCloudMsg('Supabase no configurado (variables de entorno).')
       return
     }
@@ -108,7 +108,7 @@ export default function RecambiosView({ onChange }) {
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      if (!isSupabaseConfigured()) return
+      if (!isSupabaseConfigured) return
       try {
         const remote = await cloudListRecambios()
         if (cancelled) return
@@ -202,7 +202,7 @@ export default function RecambiosView({ onChange }) {
       setImportText('')
       setShowImport(false)
       refresh()
-      if (isSupabaseConfigured() && res.added > 0) {
+      if (isSupabaseConfigured && res.added > 0) {
         cloudUpsertRecambiosBatch(listRecambios())
           .then((r) => setCloudMsg(`Nube: subidos ${r.upserted} tras importar.`))
           .catch((e) => setError(`Error nube: ${e.message || e}`))
@@ -217,7 +217,7 @@ export default function RecambiosView({ onChange }) {
     try {
       setEstadoRecambio(id, estado)
       refresh()
-      if (isSupabaseConfigured()) {
+      if (isSupabaseConfigured) {
         cloudUpsertRecambiosBatch(listRecambios()).catch((e) =>
           console.warn('[recambios auto-push]', e)
         )
@@ -231,7 +231,7 @@ export default function RecambiosView({ onChange }) {
     if (!selected) return
     updateRecambio(selected.id, { notas: notasDraft })
     refresh()
-    if (isSupabaseConfigured()) {
+    if (isSupabaseConfigured) {
       cloudUpsertRecambiosBatch(listRecambios()).catch((e) =>
         console.warn('[recambios auto-push]', e)
       )
@@ -243,7 +243,7 @@ export default function RecambiosView({ onChange }) {
     deleteRecambio(id)
     if (selectedId === id) setSelectedId(null)
     refresh()
-    if (isSupabaseConfigured()) {
+    if (isSupabaseConfigured) {
       cloudDeleteRecambio(id).catch((e) =>
         console.warn('[recambios cloud delete]', e)
       )
@@ -255,7 +255,7 @@ export default function RecambiosView({ onChange }) {
     deleteByFactura(fac)
     setSelectedId(null)
     refresh()
-    if (isSupabaseConfigured()) {
+    if (isSupabaseConfigured) {
       cloudDeleteRecambiosByFactura(fac).catch((e) =>
         console.warn('[recambios cloud delete factura]', e)
       )
@@ -286,7 +286,7 @@ export default function RecambiosView({ onChange }) {
           <button
             type="button"
             className="btn-sm primary"
-            disabled={cloudBusy || !isSupabaseConfigured()}
+            disabled={cloudBusy || !isSupabaseConfigured}
             onClick={pushToCloud}
             title="Guardar todos los recambios en Supabase"
           >
@@ -295,7 +295,7 @@ export default function RecambiosView({ onChange }) {
           <button
             type="button"
             className="btn-sm"
-            disabled={cloudBusy || !isSupabaseConfigured()}
+            disabled={cloudBusy || !isSupabaseConfigured}
             onClick={pullFromCloud}
             title="Cargar y fusionar recambios desde Supabase"
           >
