@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   listRecambios,
   importFromFacturaPayload,
+  createRecambioManual,
   setEstadoRecambio,
   updateRecambio,
   deleteRecambio,
@@ -48,6 +49,18 @@ export default function RecambiosView({ onChange }) {
   const [tick, setTick] = useState(0)
   const [importText, setImportText] = useState('')
   const [showImport, setShowImport] = useState(false)
+  const [showManual, setShowManual] = useState(false)
+  const [manualForm, setManualForm] = useState({
+    material: '',
+    descripcion: '',
+    cantidad: '1',
+    estado: 'recibido',
+    valor_neto: '',
+    aviso: '',
+    factura: '',
+    pedido_bsh: '',
+    notas: '',
+  })
   const [importMsg, setImportMsg] = useState('')
   const [error, setError] = useState('')
   const [cloudBusy, setCloudBusy] = useState(false)
@@ -171,6 +184,7 @@ export default function RecambiosView({ onChange }) {
           r.pedido_bsh,
           r.notas,
           ESTADO_LABEL[r.estado],
+          r.origen,
         ]
           .filter(Boolean)
           .join(' ')
@@ -208,6 +222,45 @@ export default function RecambiosView({ onChange }) {
         cloudUpsertRecambiosBatch(listRecambios())
           .then((r) => setCloudMsg(`Nube: subidos ${r.upserted} tras importar.`))
           .catch((e) => setError(`Error nube: ${e.message || e}`))
+      }
+    } catch (e) {
+      setError(e.message || String(e))
+    }
+  }
+
+  const onManualSave = () => {
+    setError('')
+    try {
+      const item = createRecambioManual({
+        material: manualForm.material,
+        descripcion: manualForm.descripcion,
+        cantidad: manualForm.cantidad,
+        estado: manualForm.estado,
+        valor_neto: manualForm.valor_neto,
+        aviso: manualForm.aviso,
+        factura: manualForm.factura,
+        pedido_bsh: manualForm.pedido_bsh,
+        notas: manualForm.notas,
+      })
+      setManualForm({
+        material: '',
+        descripcion: '',
+        cantidad: '1',
+        estado: 'recibido',
+        valor_neto: '',
+        aviso: '',
+        factura: '',
+        pedido_bsh: '',
+        notas: '',
+      })
+      setShowManual(false)
+      setSelectedId(item.id)
+      setCloudMsg(`Pieza manual ${item.material} añadida · ${labelEstado(item.estado)}`)
+      refresh()
+      if (isSupabaseConfigured) {
+        cloudUpsertRecambiosBatch(listRecambios()).catch((e) =>
+          setError(`Error nube: ${e.message || e}`)
+        )
       }
     } catch (e) {
       setError(e.message || String(e))
@@ -268,13 +321,19 @@ export default function RecambiosView({ onChange }) {
         <div>
           <h2 className="rec-title">Recambios / almacén</h2>
           <p className="rec-sub">
-            Sube el PDF de factura (n8n) o importa JSON · estados Pedido / Recibido / Furgoneta /
-            Utilizado / Devolver / Devuelto / Pagado / Consulta
+            PDF factura, JSON, o alta manual · mismos estados y devoluciones
           </p>
         </div>
         <div className="rec-toolbar-actions">
           <button type="button" className="btn-sm" onClick={() => setShowImport((v) => !v)}>
             {showImport ? 'Cerrar import' : 'Importar JSON factura'}
+          </button>
+          <button
+            type="button"
+            className={`btn-sm${showManual ? ' primary' : ''}`}
+            onClick={() => setShowManual((v) => !v)}
+          >
+            {showManual ? 'Cerrar alta manual' : 'Añadir manual'}
           </button>
           <button
             type="button"
@@ -288,7 +347,6 @@ export default function RecambiosView({ onChange }) {
             className="btn-sm primary"
             disabled={cloudBusy || !isSupabaseConfigured}
             onClick={pushToCloud}
-            title="Guardar todos los recambios en Supabase"
           >
             {cloudBusy ? 'Sincronizando…' : 'Guardar en nube'}
           </button>
@@ -297,7 +355,6 @@ export default function RecambiosView({ onChange }) {
             className="btn-sm"
             disabled={cloudBusy || !isSupabaseConfigured}
             onClick={pullFromCloud}
-            title="Cargar y fusionar recambios desde Supabase"
           >
             Cargar de nube
           </button>
@@ -336,6 +393,119 @@ export default function RecambiosView({ onChange }) {
             onError={(msg) => setError(msg || '')}
             onStatus={(msg) => setCloudMsg(msg || '')}
           />
+
+          {showManual && (
+            <div className="rec-import rec-manual">
+              <p className="rec-import-hint">
+                Alta manual (compañero, sin factura, etc.). <strong>Código</strong> y{' '}
+                <strong>nombre</strong> obligatorios. El resto es opcional. Luego puedes
+                clasificarlo y devolverlo como cualquier otro.
+              </p>
+              <div className="rec-manual-grid">
+                <label>
+                  Código pieza *
+                  <input
+                    value={manualForm.material}
+                    onChange={(e) =>
+                      setManualForm((f) => ({ ...f, material: e.target.value }))
+                    }
+                    placeholder="ej. 11047280"
+                  />
+                </label>
+                <label>
+                  Nombre / descripción *
+                  <input
+                    value={manualForm.descripcion}
+                    onChange={(e) =>
+                      setManualForm((f) => ({ ...f, descripcion: e.target.value }))
+                    }
+                    placeholder="ej. Módulo de control"
+                  />
+                </label>
+                <label>
+                  Cantidad
+                  <input
+                    type="number"
+                    min="1"
+                    value={manualForm.cantidad}
+                    onChange={(e) =>
+                      setManualForm((f) => ({ ...f, cantidad: e.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  Estado inicial
+                  <select
+                    value={manualForm.estado}
+                    onChange={(e) =>
+                      setManualForm((f) => ({ ...f, estado: e.target.value }))
+                    }
+                  >
+                    {['pedido', 'recibido', 'en_furgoneta', 'a_devolver', 'consulta'].map(
+                      (e) => (
+                        <option key={e} value={e}>
+                          {ESTADO_LABEL[e]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+                <label>
+                  Valor neto (€)
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={manualForm.valor_neto}
+                    onChange={(e) =>
+                      setManualForm((f) => ({ ...f, valor_neto: e.target.value }))
+                    }
+                    placeholder="opcional"
+                  />
+                </label>
+                <label>
+                  Aviso
+                  <input
+                    value={manualForm.aviso}
+                    onChange={(e) => setManualForm((f) => ({ ...f, aviso: e.target.value }))}
+                    placeholder="opcional"
+                  />
+                </label>
+                <label>
+                  Factura
+                  <input
+                    value={manualForm.factura}
+                    onChange={(e) =>
+                      setManualForm((f) => ({ ...f, factura: e.target.value }))
+                    }
+                    placeholder="opcional"
+                  />
+                </label>
+                <label>
+                  Pedido BSH
+                  <input
+                    value={manualForm.pedido_bsh}
+                    onChange={(e) =>
+                      setManualForm((f) => ({ ...f, pedido_bsh: e.target.value }))
+                    }
+                    placeholder="opcional"
+                  />
+                </label>
+                <label className="rec-manual-full">
+                  Notas
+                  <input
+                    value={manualForm.notas}
+                    onChange={(e) => setManualForm((f) => ({ ...f, notas: e.target.value }))}
+                    placeholder="De quién viene, motivo…"
+                  />
+                </label>
+              </div>
+              <div className="rec-import-actions">
+                <button type="button" className="btn-sm primary" onClick={onManualSave}>
+                  Guardar pieza
+                </button>
+              </div>
+            </div>
+          )}
 
           {showImport && (
             <div className="rec-import">
@@ -449,7 +619,11 @@ export default function RecambiosView({ onChange }) {
               >
                 Ver listado
               </button>
-              <button type="button" className="btn-sm primary" onClick={() => setModoPanel('devoluciones')}>
+              <button
+                type="button"
+                className="btn-sm primary"
+                onClick={() => setModoPanel('devoluciones')}
+              >
                 Preparar devolución
               </button>
             </div>
@@ -522,7 +696,7 @@ export default function RecambiosView({ onChange }) {
                 {filtrados.length === 0 ? (
                   <div className="rec-empty">
                     {all.length === 0
-                      ? 'Aún no hay recambios. Sube un PDF de factura o importa JSON.'
+                      ? 'Aún no hay recambios. Sube un PDF, importa JSON o usa Añadir manual.'
                       : 'Ningún recambio coincide con los filtros.'}
                   </div>
                 ) : (
@@ -542,6 +716,11 @@ export default function RecambiosView({ onChange }) {
                               {labelEstado(r.estado)}
                             </span>
                             <span className="rec-mat">{r.material || '—'}</span>
+                            {r.origen === 'manual' && (
+                              <span className="rec-aviso" title="Alta manual">
+                                Manual
+                              </span>
+                            )}
                             {r.aviso && <span className="rec-aviso">Aviso {r.aviso}</span>}
                           </div>
                           <p className="rec-desc">{r.descripcion || 'Sin descripción'}</p>
@@ -558,7 +737,9 @@ export default function RecambiosView({ onChange }) {
 
               <div className="rec-detail">
                 {!selected ? (
-                  <div className="rec-empty">Selecciona una pieza para ver el detalle y cambiar el estado.</div>
+                  <div className="rec-empty">
+                    Selecciona una pieza para ver el detalle y cambiar el estado.
+                  </div>
                 ) : (
                   <>
                     <div className="rec-detail-header">
@@ -584,6 +765,8 @@ export default function RecambiosView({ onChange }) {
                     </div>
 
                     <dl className="rec-dl">
+                      <dt>Origen</dt>
+                      <dd>{selected.origen === 'manual' ? 'Manual' : 'Factura / import'}</dd>
                       <dt>Cantidad</dt>
                       <dd>{selected.cantidad}</dd>
                       <dt>Valor neto</dt>
@@ -622,7 +805,7 @@ export default function RecambiosView({ onChange }) {
                         value={notasDraft}
                         onChange={(e) => setNotasDraft(e.target.value)}
                         onBlur={guardarNotas}
-                        placeholder="Incidencia, seguimiento con BSH, ubicación…"
+                        placeholder="Incidencia, de quién viene, ubicación…"
                       />
                     </div>
 
@@ -640,7 +823,9 @@ export default function RecambiosView({ onChange }) {
                                   {labelEstado(h.estado)}
                                 </span>
                                 <span className="rec-hist-date">{formatFecha(h.en)}</span>
-                                {h.origen && <span className="rec-hist-origen">{h.origen}</span>}
+                                {h.origen && (
+                                  <span className="rec-hist-origen">{h.origen}</span>
+                                )}
                               </li>
                             ))}
                           </ul>
