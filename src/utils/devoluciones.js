@@ -78,7 +78,6 @@ function snapshotItem(recambio) {
   }
 }
 
-/** IDs de recambios ya metidos en borradores o efectuadas no cerradas */
 export function idsRecambiosEnDevolucionesActivas() {
   const ids = new Set()
   for (const d of loadAll()) {
@@ -92,12 +91,6 @@ export function idsRecambiosEnDevolucionesActivas() {
   return [...ids]
 }
 
-/**
- * Crea una devolución en borrador.
- * @param {object} opts
- * @param {string[]} [opts.recambioIds]
- * @param {string} [opts.notas]
- */
 export function crearDevolucion(opts = {}) {
   const all = listRecambios()
   const ocupados = new Set(idsRecambiosEnDevolucionesActivas())
@@ -163,9 +156,9 @@ export function deleteDevolucion(id) {
   saveAll(loadAll().filter((x) => x.id !== id))
 }
 
-export function labelBulto(bulto, totalBultos) {
+export function labelBulto(bulto, totalBultosCount) {
   const n = bulto?.numero || 1
-  const t = totalBultos || 1
+  const t = totalBultosCount || 1
   return `${n}/${t}`
 }
 
@@ -403,4 +396,34 @@ export function listadoPagados() {
     }
   }
   return out
+}
+
+function tsOf(d) {
+  const t = Date.parse(d?.actualizado || d?.creado || '')
+  return Number.isFinite(t) ? t : 0
+}
+
+export function replaceAllDevoluciones(list) {
+  const arr = Array.isArray(list) ? list : []
+  saveAll(arr)
+  return listDevoluciones()
+}
+
+export function mergeDevolucionesLists(localList, remoteList) {
+  const map = new Map()
+  for (const d of [...(localList || []), ...(remoteList || [])]) {
+    if (!d || !d.id) continue
+    const prev = map.get(d.id)
+    if (!prev || tsOf(d) >= tsOf(prev)) map.set(d.id, d)
+  }
+  return [...map.values()].sort((a, b) => tsOf(b) - tsOf(a))
+}
+
+export function applyRemoteDevoluciones(remoteList) {
+  const merged = mergeDevolucionesLists(listDevoluciones(), remoteList)
+  saveAll(merged)
+  return {
+    total: merged.length,
+    remote: Array.isArray(remoteList) ? remoteList.length : 0,
+  }
 }
