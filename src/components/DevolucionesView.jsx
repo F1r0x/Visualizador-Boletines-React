@@ -18,7 +18,14 @@ import {
   listadoPendientePago,
   DEV_ESTADO_LABEL,
   idsRecambiosEnDevolucionesActivas,
+  applyRemoteDevoluciones,
 } from '../utils/devoluciones'
+import {
+  isSupabaseConfigured,
+  cloudUpsertDevolucionesBatch,
+  cloudListDevoluciones,
+  cloudDeleteDevolucion,
+} from '../utils/devolucionesCloud'
 
 function money(n) {
   if (n == null || Number.isNaN(Number(n))) return '—'
@@ -46,6 +53,32 @@ export default function DevolucionesView({ onChange }) {
     onChange?.()
   }, [onChange])
 
+  const pushCloud = useCallback(async () => {
+    if (!isSupabaseConfigured) return
+    try {
+      const res = await cloudUpsertDevolucionesBatch(listDevoluciones())
+      setMsg((m) => m || `Nube: ${res.upserted} devolución(es) sincronizadas.`)
+    } catch (e) {
+      console.warn('[devoluciones push]', e)
+      setError(`Error nube: ${e.message || e}`)
+    }
+  }, [])
+
+  const pullCloud = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setMsg('Supabase no configurado.')
+      return
+    }
+    try {
+      const remote = await cloudListDevoluciones()
+      const res = applyRemoteDevoluciones(remote)
+      setMsg(`Nube: ${res.remote} remotas · total local ${res.total}.`)
+      refresh()
+    } catch (e) {
+      setError(`Error nube: ${e.message || e}`)
+    }
+  }, [refresh])
+
   useEffect(() => {
     const onEv = () => setTick((t) => t + 1)
     window.addEventListener('boletines-devoluciones-changed', onEv)
@@ -53,6 +86,27 @@ export default function DevolucionesView({ onChange }) {
     return () => {
       window.removeEventListener('boletines-devoluciones-changed', onEv)
       window.removeEventListener('boletines-recambios-changed', onEv)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      if (!isSupabaseConfigured) return
+      try {
+        const remote = await cloudListDevoluciones()
+        if (cancelled) return
+        if (remote.length) {
+          applyRemoteDevoluciones(remote)
+          setTick((t) => t + 1)
+          setMsg(`Sincronizado desde nube: ${remote.length} devolución(es).`)
+        }
+      } catch (e) {
+        if (!cancelled) console.warn('[devoluciones pull]', e)
+      }
+    })()
+    return () => {
+      cancelled = true
     }
   }, [])
 
@@ -76,6 +130,7 @@ export default function DevolucionesView({ onChange }) {
       setSelectedId(d.id)
       setMsg(`Devolución creada con ${statsDevolucion(d).piezas} pieza(s). Reparte en bultos.`)
       refresh()
+      pushCloud()
     } catch (e) {
       setError(e.message || String(e))
     }
@@ -96,6 +151,7 @@ export default function DevolucionesView({ onChange }) {
       efectuarDevolucion(selected.id)
       setMsg('Devolución efectuada. Cuando llegue el ingreso, marca cada pieza como pagada.')
       refresh()
+      pushCloud()
     } catch (e) {
       setError(e.message || String(e))
     }
@@ -105,9 +161,13 @@ export default function DevolucionesView({ onChange }) {
     if (!selected) return
     if (!window.confirm('¿Eliminar esta devolución en borrador?')) return
     try {
-      deleteDevolucion(selected.id)
+      const id = selected.id
+      deleteDevolucion(id)
       setSelectedId(null)
       refresh()
+      if (isSupabaseConfigured) {
+        cloudDeleteDevolucion(id).catch((e) => console.warn('[dev cloud del]', e))
+      }
     } catch (e) {
       setError(e.message || String(e))
     }
@@ -120,7 +180,7 @@ export default function DevolucionesView({ onChange }) {
           <h3 className="dev-title">Devoluciones a BSH</h3>
           <p className="dev-sub">
             Agrupa piezas “A devolver” en bultos (1/N), marca la devolución efectuada y controla el
-            pago de cada recambio.
+            pago de cada recambio. Se sincroniza con Supabase.
           </p>
         </div>
         <div className="dev-toolbar-actions">
@@ -137,6 +197,26 @@ export default function DevolucionesView({ onChange }) {
             onClick={() => setTab('pagos')}
           >
             Pendiente de pago ({pendientesPago.length})
+          </button>
+          <button
+            type="button"
+            className="btn-sm"
+            disabled={!isSupabaseConfigured}
+            onClick={pullCloud}
+            title="Cargar devoluciones desde Supabase"
+          >
+            Cargar de nube
+          </button>
+          <button
+            type="button"
+            className="btn-sm primary"
+            disabled={!isSupabaseConfigured}
+            onClick={() => {
+              pushCloud().then(() => setMsg('Devoluciones guardadas en la nube.'))
+            }}
+            title="Guardar devoluciones en Supabase"
+          >
+            Guardar en nube
           </button>
           <button
             type="button"
@@ -187,6 +267,7 @@ export default function DevolucionesView({ onChange }) {
                       try {
                         setItemPagado(it.devolucion_id, it.recambio_id, true)
                         refresh()
+                        pushCloud()
                       } catch (e) {
                         setError(e.message || String(e))
                       }
@@ -246,7 +327,10 @@ export default function DevolucionesView({ onChange }) {
               <DevolucionDetail
                 key={selected.id + '-' + tick}
                 dev={selected}
-                onRefresh={refresh}
+                onRefresh={() => {
+                  refresh()
+                  pushCloud()
+                }}
                 onError={setError}
                 onMsg={setMsg}
                 onEfectuar={onEfectuar}
