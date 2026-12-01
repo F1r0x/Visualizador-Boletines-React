@@ -234,10 +234,6 @@
   opacity: 0.7;
 }
 
-.rec-list-name {
-  font-size: 0.85rem;
-}
-
 .rec-detail {
   padding: 1rem;
   border: 1px solid var(--border, #333);
@@ -470,4 +466,209 @@ html[data-theme='light'] .rec-banner-consulta {
 
 html[data-theme='light'] .rec-banner-consulta strong {
   color: #b91c1c;
+}
+
+/* ===== Devoluciones ===== */
+.dev-wrap {
+  margin-top: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.dev-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.dev-title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.dev-sub {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.dev-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.dev-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) 1fr;
+  gap: 0.75rem;
+}
+@media (max-width: 800px) {
+  .dev-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.dev-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.dev-list-item {
+  width: 100%;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.dev-list-item.active {
+  border-color: #3b82f6;
+  background: color-mix(in srgb, #3b82f6 12%, transparent);
+}
+.dev-list-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+.dev-list-meta {
+  font-size: 0.78rem;
+  opacity: 0.75;
+  margin-top: 0.2rem;
+}
+.dev-estado {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: #64748b;
+  color: #fff;
+}
+.dev-estado-borrador { background: #0ea5e9; }
+.dev-estado-efectuada { background: #f59e0b; }
+.dev-estado-cerrada { background: #14b8a6; }
+.dev-detail {
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-radius: 10px;
+  padding: 0.75rem;
+}
+.dev-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.dev-detail-header h4 {
+  margin: 0;
+}
+.dev-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.dev-bultos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.dev-bulto {
+  border: 1px dashed color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 8px;
+  padding: 0.55rem;
+}
+.dev-bulto-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.4rem;
+  font-size: 0.9rem;
+}
+.dev-bulto-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.dev-bulto-items > li {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border-radius: 6px;
+  padding: 0.45rem 0.55rem;
+}
+.dev-item-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+.dev-mat {
+  font-weight: 600;
+}
+.dev-item-meta {
+  font-size: 0.78rem;
+  opacity: 0.8;
+  margin-top: 0.15rem;
+}
+.dev-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+}
+.dev-item-empty {
+  opacity: 0.6;
+  font-size: 0.85rem;
+}
+.dev-badge-bulto,
+.dev-badge-pago {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.12rem 0.4rem;
+  border-radius: 999px;
+  background: #64748b;
+  color: #fff;
+}
+.dev-pago-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.dev-pago-list > li {
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.dev-pago-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.dev-pago-meta {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.rec-mode-toggle {
+  display: flex;
+  gap: 0.35rem;
+  margin-bottom: 0.25rem;
 }
