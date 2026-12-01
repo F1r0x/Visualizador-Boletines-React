@@ -7,6 +7,8 @@
  *   en_furgoneta  → stock propio (lo guardas)
  *   utilizado     → montado en un aviso / reparación
  *   a_devolver    → sobra, devolver a BSH a fin de mes
+ *   devuelto      → ya enviado en una devolución, pendiente de cobro
+ *   pagado        → BSH ha abonado el importe
  *   consulta      → incidencia (no llegó, error, reclamación a BSH) — color rojizo
  */
 
@@ -19,6 +21,8 @@ export const ESTADOS_RECAMBIO = [
   'en_furgoneta',
   'utilizado',
   'a_devolver',
+  'devuelto',
+  'pagado',
   'consulta',
 ]
 
@@ -28,6 +32,8 @@ export const ESTADO_LABEL = {
   en_furgoneta: 'En furgoneta',
   utilizado: 'Utilizado',
   a_devolver: 'A devolver',
+  devuelto: 'Devuelto',
+  pagado: 'Pagado',
   consulta: 'Consulta',
 }
 
@@ -37,6 +43,8 @@ export const ESTADO_COLOR = {
   en_furgoneta: '#8b5cf6',
   utilizado: '#22c55e',
   a_devolver: '#f59e0b',
+  devuelto: '#64748b',
+  pagado: '#14b8a6',
   consulta: '#ef4444',
 }
 
@@ -45,15 +53,18 @@ export const TRANSICIONES = {
   recibido: ['en_furgoneta', 'utilizado', 'a_devolver', 'consulta', 'pedido'],
   en_furgoneta: ['utilizado', 'a_devolver', 'recibido', 'consulta'],
   utilizado: ['en_furgoneta', 'a_devolver', 'recibido'],
-  a_devolver: ['en_furgoneta', 'utilizado', 'recibido', 'consulta'],
+  a_devolver: ['en_furgoneta', 'utilizado', 'recibido', 'consulta', 'devuelto'],
+  devuelto: ['pagado', 'a_devolver'],
+  pagado: ['devuelto'],
   consulta: ['pedido', 'recibido', 'en_furgoneta', 'utilizado', 'a_devolver'],
 }
 
 export function puedeCambiarEstado(desde, hacia) {
-  if (!desde || !hacia) return false
-  if (desde === hacia) return true
-  const allowed = TRANSICIONES[desde]
-  return Array.isArray(allowed) && allowed.includes(hacia)
+  if (!desde || desde === hacia) return true
+  if (!ESTADOS_RECAMBIO.includes(hacia)) return false
+  const destinos = TRANSICIONES[desde]
+  if (!destinos) return false
+  return destinos.includes(hacia)
 }
 
 export function labelEstado(estado) {
@@ -61,14 +72,13 @@ export function labelEstado(estado) {
 }
 
 function uid() {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`
+  return `rec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`
 }
 
-export function listRecambios() {
+function loadAll() {
   try {
     const raw = localStorage.getItem(KEY)
-    if (!raw) return []
-    const arr = JSON.parse(raw)
+    const arr = raw ? JSON.parse(raw) : []
     return Array.isArray(arr) ? arr : []
   } catch {
     return []
@@ -76,76 +86,72 @@ export function listRecambios() {
 }
 
 function saveAll(list) {
+  const arr = Array.isArray(list) ? list.slice(0, MAX_ENTRIES) : []
+  localStorage.setItem(KEY, JSON.stringify(arr))
   try {
-    localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX_ENTRIES)))
-  } catch (e) {
-    console.warn('[recambios] No se pudo guardar', e)
-    throw new Error('No hay espacio suficiente para guardar recambios.')
-  }
-  try {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('boletines-recambios-changed', {
-          detail: { count: list.length },
-        })
-      )
-    }
+    window.dispatchEvent(new CustomEvent('boletines-recambios-changed'))
   } catch {
     /* ignore */
   }
+  return arr
+}
+
+export function listRecambios() {
+  return loadAll()
 }
 
 export function getRecambio(id) {
-  return listRecambios().find((r) => r.id === id) || null
+  return loadAll().find((r) => r.id === id) || null
 }
 
 export function lineaKey(lin, facturaNum) {
-  const fac = String(facturaNum || lin.factura || '').trim()
-  const pos = String(lin.pos ?? '').trim()
-  const mat = String(lin.material || '').trim()
+  const fac = facturaNum || lin?.factura || ''
+  const pos = lin?.pos != null ? String(lin.pos) : ''
+  const mat = lin?.material || ''
   return `${fac}|${pos}|${mat}`
 }
 
 function normalizeAviso(v) {
-  return String(v ?? '').replace(/\D/g, '')
+  if (v == null || v === '') return null
+  return String(v).trim()
 }
 
 export function importFromFacturaPayload(payload) {
   if (!payload || typeof payload !== 'object') {
-    return { added: 0, skipped: 0, total: 0, items: [] }
+    throw new Error('Payload de factura inválido')
   }
-
   const factura = payload.factura || {}
-  const facturaNum = String(factura.numero || '')
-  const fecha = factura.fecha || ''
-  const albaran = factura.albaran || ''
-  const lineasIn = Array.isArray(payload.lineas) ? payload.lineas : []
-
-  const existing = listRecambios()
+  const facturaNum = factura.numero || factura.num || null
+  const fechaFactura = factura.fecha || null
+  const albaran = factura.albaran || null
+  let lineas = Array.isArray(payload.lineas) ? payload.lineas : []
+  if (!lineas.length && Array.isArray(payload.pedidos)) {
+    for (const p of payload.pedidos) {
+      if (Array.isArray(p.lineas)) lineas = lineas.concat(p.lineas)
+    }
+  }
+  const existing = loadAll()
   const byKey = new Map(existing.map((r) => [r.key, r]))
-
   let added = 0
   let skipped = 0
   const now = new Date().toISOString()
-  const nuevos = []
-
-  for (const lin of lineasIn) {
+  for (const lin of lineas) {
     const key = lineaKey(lin, facturaNum)
     if (byKey.has(key)) {
-      skipped++
+      skipped += 1
       continue
     }
-
+    const estado = ESTADOS_RECAMBIO.includes(lin.estado) ? lin.estado : 'pedido'
     const item = {
       id: uid(),
       key,
       factura: facturaNum,
-      fecha_factura: fecha,
+      fecha_factura: fechaFactura,
       albaran,
       pos: lin.pos ?? null,
-      cantidad: Number(lin.cantidad) > 0 ? Number(lin.cantidad) : 1,
-      material: String(lin.material || '').trim(),
-      descripcion: String(lin.descripcion || '').trim(),
+      cantidad: lin.cantidad ?? 1,
+      material: lin.material || null,
+      descripcion: lin.descripcion || null,
       peso_kg: lin.peso_kg ?? null,
       precio_unidad: lin.precio_unidad ?? null,
       valor_bruto: lin.valor_bruto ?? null,
@@ -153,42 +159,24 @@ export function importFromFacturaPayload(payload) {
       descuento_importe: lin.descuento_importe ?? null,
       valor_neto: lin.valor_neto ?? null,
       pedido_bsh: lin.pedido_bsh || null,
-      fecha_pedido: lin.fecha_pedido || fecha,
+      fecha_pedido: lin.fecha_pedido || null,
       pedido_cliente: lin.pedido_cliente || null,
       servicio: lin.servicio || null,
-      aviso: normalizeAviso(lin.aviso) || null,
+      aviso: normalizeAviso(lin.aviso),
       pedido_sufijo: lin.pedido_sufijo || null,
-      estado: ESTADOS_RECAMBIO.includes(lin.estado) ? lin.estado : 'pedido',
-      utilizado_en_aviso: normalizeAviso(lin.utilizado_en_aviso || lin.aviso) || null,
+      estado,
+      utilizado_en_aviso: normalizeAviso(lin.utilizado_en_aviso || lin.aviso),
       notas: lin.notas || '',
+      historial_estados: [{ estado, en: now, origen: 'import' }],
       creado: now,
       actualizado: now,
-      historial_estados: [
-        {
-          estado: ESTADOS_RECAMBIO.includes(lin.estado) ? lin.estado : 'pedido',
-          en: now,
-          origen: 'import',
-        },
-      ],
     }
-
+    existing.unshift(item)
     byKey.set(key, item)
-    nuevos.push(item)
-    added++
+    added += 1
   }
-
-  if (added > 0) {
-    const merged = [...nuevos, ...existing]
-    saveAll(merged)
-  }
-
-  return {
-    added,
-    skipped,
-    total: listRecambios().length,
-    items: nuevos,
-    factura: facturaNum,
-  }
+  saveAll(existing)
+  return { added, skipped, total: existing.length, factura: facturaNum }
 }
 
 export function setEstadoRecambio(id, nuevoEstado, opts = {}) {
@@ -208,34 +196,15 @@ export function setEstadoRecambio(id, nuevoEstado, opts = {}) {
   }
 
   const now = new Date().toISOString()
-  const hist = Array.isArray(actual.historial_estados)
-    ? [...actual.historial_estados]
-    : []
-  hist.push({
+  const hist = Array.isArray(actual.historial_estados) ? [...actual.historial_estados] : []
+  hist.push({ estado: nuevoEstado, en: now, origen: opts.origen || 'manual' })
+  list[i] = {
+    ...actual,
     estado: nuevoEstado,
-    en: now,
-    origen: opts.origen || 'manual',
-    desde: actual.estado,
-  })
-
-  const patch = {
-    estado: nuevoEstado,
-    actualizado: now,
     historial_estados: hist,
+    actualizado: now,
+    ...(opts.patch || {}),
   }
-
-  if (opts.notas != null) patch.notas = String(opts.notas)
-
-  if (nuevoEstado === 'utilizado') {
-    const av =
-      normalizeAviso(opts.aviso) ||
-      normalizeAviso(actual.utilizado_en_aviso) ||
-      normalizeAviso(actual.aviso) ||
-      null
-    patch.utilizado_en_aviso = av
-  }
-
-  list[i] = { ...actual, ...patch }
   saveAll(list)
   return list[i]
 }
@@ -263,37 +232,19 @@ export function updateRecambio(id, patch = {}) {
   const list = listRecambios()
   const i = list.findIndex((r) => r.id === id)
   if (i < 0) return null
-
-  const allowed = ['notas', 'utilizado_en_aviso', 'descripcion']
-  const clean = {}
-  for (const k of allowed) {
-    if (patch[k] != null) clean[k] = patch[k]
-  }
-  if (clean.utilizado_en_aviso != null) {
-    clean.utilizado_en_aviso = normalizeAviso(clean.utilizado_en_aviso) || null
-  }
-
-  list[i] = {
-    ...list[i],
-    ...clean,
-    actualizado: new Date().toISOString(),
-  }
+  const now = new Date().toISOString()
+  list[i] = { ...list[i], ...patch, id: list[i].id, actualizado: now }
   saveAll(list)
   return list[i]
 }
 
 export function deleteRecambio(id) {
-  const next = listRecambios().filter((r) => r.id !== id)
-  saveAll(next)
-  return next
+  saveAll(listRecambios().filter((r) => r.id !== id))
 }
 
 export function deleteByFactura(facturaNum) {
-  const fac = String(facturaNum || '').trim()
-  if (!fac) return listRecambios()
-  const next = listRecambios().filter((r) => r.factura !== fac)
-  saveAll(next)
-  return next
+  const fac = String(facturaNum || '')
+  saveAll(listRecambios().filter((r) => String(r.factura || '') !== fac))
 }
 
 export function recambiosPorEstado(estado) {
@@ -301,25 +252,20 @@ export function recambiosPorEstado(estado) {
 }
 
 export function recambiosPorAviso(avisoOrNum) {
-  const num = normalizeAviso(avisoOrNum)
-  if (!num) return []
+  const a = String(avisoOrNum || '')
   return listRecambios().filter(
-    (r) =>
-      normalizeAviso(r.aviso) === num ||
-      normalizeAviso(r.utilizado_en_aviso) === num
+    (r) => String(r.aviso || '') === a || String(r.utilizado_en_aviso || '') === a
   )
 }
 
 export function recambiosPorFactura(facturaNum) {
-  const fac = String(facturaNum || '').trim()
-  if (!fac) return []
-  return listRecambios().filter((r) => r.factura === fac)
+  const f = String(facturaNum || '')
+  return listRecambios().filter((r) => String(r.factura || '') === f)
 }
 
 export function recambiosPorMaterial(ref) {
-  const m = String(ref || '').trim()
-  if (!m) return []
-  return listRecambios().filter((r) => r.material === m)
+  const m = String(ref || '')
+  return listRecambios().filter((r) => String(r.material || '') === m)
 }
 
 export function listadoADevolver() {
@@ -334,19 +280,18 @@ export function listadoPedidosPendientes() {
   return recambiosPorEstado('pedido')
 }
 
-export function listadoStock({ incluirRecibidos = false } = {}) {
-  return listRecambios().filter((r) =>
-    incluirRecibidos
-      ? r.estado === 'en_furgoneta' || r.estado === 'recibido' || r.estado === 'pedido'
-      : r.estado === 'en_furgoneta'
-  )
+export function listadoStock({ incluirRecibidos = true } = {}) {
+  return listRecambios().filter((r) => {
+    if (r.estado === 'en_furgoneta') return true
+    if (incluirRecibidos && r.estado === 'recibido') return true
+    return false
+  })
 }
 
 export function stockPorMaterial(filtroEstado = null) {
   const list = filtroEstado
     ? recambiosPorEstado(filtroEstado)
     : listRecambios()
-
   const map = new Map()
   for (const r of list) {
     const k = r.material || 'sin_ref'
@@ -355,20 +300,16 @@ export function stockPorMaterial(filtroEstado = null) {
         material: r.material,
         descripcion: r.descripcion,
         cantidad: 0,
-        valor_neto: 0,
-        por_estado: {},
-        items: [],
+        valor: 0,
+        estados: {},
       })
     }
     const g = map.get(k)
     g.cantidad += r.cantidad || 1
-    g.valor_neto = Math.round((g.valor_neto + (r.valor_neto || 0)) * 100) / 100
-    g.por_estado[r.estado] = (g.por_estado[r.estado] || 0) + (r.cantidad || 1)
-    g.items.push(r)
+    g.valor += r.valor_neto || 0
+    g.estados[r.estado] = (g.estados[r.estado] || 0) + (r.cantidad || 1)
   }
-  return [...map.values()].sort((a, b) =>
-    String(a.material).localeCompare(String(b.material))
-  )
+  return [...map.values()]
 }
 
 export function statsRecambios() {
@@ -379,6 +320,8 @@ export function statsRecambios() {
     en_furgoneta: 0,
     utilizado: 0,
     a_devolver: 0,
+    devuelto: 0,
+    pagado: 0,
     consulta: 0,
   }
   let valorStock = 0
@@ -386,7 +329,7 @@ export function statsRecambios() {
   let valorConsulta = 0
   for (const r of list) {
     if (by[r.estado] != null) by[r.estado] += r.cantidad || 1
-    if (r.estado === 'en_furgoneta' || r.estado === 'recibido' || r.estado === 'pedido') {
+    if (r.estado === 'en_furgoneta' || r.estado === 'recibido') {
       valorStock += r.valor_neto || 0
     }
     if (r.estado === 'a_devolver') valorDevolver += r.valor_neto || 0
@@ -416,42 +359,27 @@ function tsOf(r) {
   return Number.isFinite(t) ? t : 0
 }
 
-/** Sustituye todo el listado local (p. ej. tras merge con la nube). */
 export function replaceAllRecambios(list) {
   const arr = Array.isArray(list) ? list : []
   saveAll(arr)
   return listRecambios()
 }
 
-/**
- * Fusiona listados local + remoto.
- * Misma `id` o mismo `key` (factura|pos|material) → gana el más reciente por `actualizado`.
- */
 export function mergeRecambiosLists(localList, remoteList) {
   const local = Array.isArray(localList) ? localList : []
   const remote = Array.isArray(remoteList) ? remoteList : []
-  const byId = new Map()
   const byKey = new Map()
+  const winners = new Map()
 
-  const consider = (item) => {
-    if (!item || !item.id) return
-    const prevId = byId.get(item.id)
-    if (!prevId || tsOf(item) >= tsOf(prevId)) {
-      byId.set(item.id, item)
-    }
+  for (const item of [...local, ...remote]) {
+    if (!item || !item.id) continue
     if (item.key) {
-      const prevK = byKey.get(item.key)
-      if (!prevK || tsOf(item) >= tsOf(prevK)) {
-        byKey.set(item.key, item)
-      }
+      const prev = byKey.get(item.key)
+      if (!prev || tsOf(item) >= tsOf(prev)) byKey.set(item.key, item)
     }
   }
-
-  for (const r of remote) consider(r)
-  for (const r of local) consider(r)
-
-  const winners = new Map()
-  for (const item of byId.values()) {
+  for (const item of [...local, ...remote]) {
+    if (!item || !item.id) continue
     if (item.key && byKey.has(item.key)) {
       const kWin = byKey.get(item.key)
       if (kWin.id !== item.id) {
