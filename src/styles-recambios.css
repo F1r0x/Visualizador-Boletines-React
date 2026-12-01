@@ -672,3 +672,35 @@ html[data-theme='light'] .rec-banner-consulta strong {
   gap: 0.35rem;
   margin-bottom: 0.25rem;
 }
+
+.rec-manual-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 0.5rem 0.65rem;
+}
+.rec-manual-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+.rec-manual-grid input,
+.rec-manual-grid select {
+  font: inherit;
+  font-size: 0.9rem;
+  text-transform: none;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--border, #444);
+  background: var(--input-bg, #111);
+  color: inherit;
+}
+.rec-manual-full {
+  grid-column: 1 / -1;
+}
+html[data-theme='light'] .rec-manual-grid input,
+html[data-theme='light'] .rec-manual-grid select {
+  background: #fff;
+}
