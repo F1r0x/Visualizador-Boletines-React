@@ -1,0 +1,459 @@
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { listRecambios, ESTADO_COLOR, labelEstado } from '../utils/recambios'
+import {
+  listDevoluciones,
+  getDevolucion,
+  crearDevolucion,
+  deleteDevolucion,
+  addBulto,
+  removeBulto,
+  moveItemToBulto,
+  hacerBultoPropio,
+  efectuarDevolucion,
+  setItemPagado,
+  marcarTodosPagados,
+  labelBulto,
+  totalBultos,
+  statsDevolucion,
+  listadoPendientePago,
+  DEV_ESTADO_LABEL,
+  idsRecambiosEnDevolucionesActivas,
+} from '../utils/devoluciones'
+
+function money(n) {
+  if (n == null || Number.isNaN(Number(n))) return '—'
+  return Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
+}
+
+function fmtDate(s) {
+  if (!s) return '—'
+  try {
+    return new Date(s).toLocaleString('es-ES')
+  } catch {
+    return String(s)
+  }
+}
+
+export default function DevolucionesView({ onChange }) {
+  const [tick, setTick] = useState(0)
+  const [selectedId, setSelectedId] = useState(null)
+  const [error, setError] = useState('')
+  const [msg, setMsg] = useState('')
+  const [tab, setTab] = useState('lista')
+
+  const refresh = useCallback(() => {
+    setTick((t) => t + 1)
+    onChange?.()
+  }, [onChange])
+
+  useEffect(() => {
+    const onEv = () => setTick((t) => t + 1)
+    window.addEventListener('boletines-devoluciones-changed', onEv)
+    window.addEventListener('boletines-recambios-changed', onEv)
+    return () => {
+      window.removeEventListener('boletines-devoluciones-changed', onEv)
+      window.removeEventListener('boletines-recambios-changed', onEv)
+    }
+  }, [])
+
+  const devoluciones = useMemo(() => listDevoluciones(), [tick])
+  const selected = useMemo(
+    () => (selectedId ? getDevolucion(selectedId) : null),
+    [selectedId, tick]
+  )
+  const pendientesPago = useMemo(() => listadoPendientePago(), [tick])
+
+  const aDevolverLibres = useMemo(() => {
+    const ocupados = new Set(idsRecambiosEnDevolucionesActivas())
+    return listRecambios().filter((r) => r.estado === 'a_devolver' && !ocupados.has(r.id))
+  }, [tick])
+
+  const onCrear = () => {
+    setError('')
+    setMsg('')
+    try {
+      const d = crearDevolucion()
+      setSelectedId(d.id)
+      setMsg(`Devolución creada con ${statsDevolucion(d).piezas} pieza(s). Reparte en bultos.`)
+      refresh()
+    } catch (e) {
+      setError(e.message || String(e))
+    }
+  }
+
+  const onEfectuar = () => {
+    if (!selected) return
+    const st = statsDevolucion(selected)
+    if (
+      !window.confirm(
+        `¿Marcar devolución como EFECTUADA?\n${st.bultos} bulto(s), ${st.piezas} pieza(s), ${money(st.valor)}.\nLas piezas pasarán a estado Devuelto.`
+      )
+    ) {
+      return
+    }
+    setError('')
+    try {
+      efectuarDevolucion(selected.id)
+      setMsg('Devolución efectuada. Cuando llegue el ingreso, marca cada pieza como pagada.')
+      refresh()
+    } catch (e) {
+      setError(e.message || String(e))
+    }
+  }
+
+  const onDelete = () => {
+    if (!selected) return
+    if (!window.confirm('¿Eliminar esta devolución en borrador?')) return
+    try {
+      deleteDevolucion(selected.id)
+      setSelectedId(null)
+      refresh()
+    } catch (e) {
+      setError(e.message || String(e))
+    }
+  }
+
+  return (
+    <div className="dev-wrap">
+      <div className="dev-toolbar">
+        <div>
+          <h3 className="dev-title">Devoluciones a BSH</h3>
+          <p className="dev-sub">
+            Agrupa piezas “A devolver” en bultos (1/N), marca la devolución efectuada y controla el
+            pago de cada recambio.
+          </p>
+        </div>
+        <div className="dev-toolbar-actions">
+          <button
+            type="button"
+            className={`btn-sm${tab === 'lista' ? ' primary' : ''}`}
+            onClick={() => setTab('lista')}
+          >
+            Devoluciones
+          </button>
+          <button
+            type="button"
+            className={`btn-sm${tab === 'pagos' ? ' primary' : ''}`}
+            onClick={() => setTab('pagos')}
+          >
+            Pendiente de pago ({pendientesPago.length})
+          </button>
+          <button
+            type="button"
+            className="btn-sm primary"
+            onClick={onCrear}
+            disabled={!aDevolverLibres.length}
+            title={
+              aDevolverLibres.length
+                ? `Crear con ${aDevolverLibres.length} pieza(s) libres`
+                : 'No hay piezas “A devolver” libres'
+            }
+          >
+            Nueva devolución ({aDevolverLibres.length})
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="rec-error">{error}</div>}
+      {msg && <div className="rec-import-msg">{msg}</div>}
+
+      {tab === 'pagos' ? (
+        <div className="dev-pagos">
+          <p className="dev-sub">
+            Lista de piezas ya devueltas pendientes de que BSH abone el importe. Márcalas cuando
+            cuadres el ingreso.
+          </p>
+          {pendientesPago.length === 0 ? (
+            <div className="rec-empty">No hay piezas pendientes de pago.</div>
+          ) : (
+            <ul className="dev-pago-list">
+              {pendientesPago.map((it) => (
+                <li key={`${it.devolucion_id}-${it.recambio_id}`}>
+                  <div className="dev-pago-main">
+                    <strong>{it.material || '—'}</strong>
+                    <span className="dev-badge-bulto">{it.bulto_label}</span>
+                    <span>{money(it.valor_neto)}</span>
+                  </div>
+                  <div className="dev-pago-meta">
+                    {it.descripcion || ''}
+                    {it.factura ? ` · Fact. ${it.factura}` : ''}
+                    {it.aviso ? ` · Aviso ${it.aviso}` : ''}
+                    {it.fecha_efectuada ? ` · Devuelto ${fmtDate(it.fecha_efectuada)}` : ''}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-sm primary"
+                    onClick={() => {
+                      try {
+                        setItemPagado(it.devolucion_id, it.recambio_id, true)
+                        refresh()
+                      } catch (e) {
+                        setError(e.message || String(e))
+                      }
+                    }}
+                  >
+                    Marcar pagado
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="dev-layout">
+          <div className="dev-list-panel">
+            {devoluciones.length === 0 ? (
+              <div className="rec-empty">
+                Aún no hay devoluciones. Marca piezas como “A devolver” y pulsa Nueva devolución.
+              </div>
+            ) : (
+              <ul className="dev-list">
+                {devoluciones.map((d) => {
+                  const st = statsDevolucion(d)
+                  return (
+                    <li key={d.id}>
+                      <button
+                        type="button"
+                        className={`dev-list-item${selectedId === d.id ? ' active' : ''}`}
+                        onClick={() => setSelectedId(d.id)}
+                      >
+                        <div className="dev-list-top">
+                          <span className={`dev-estado dev-estado-${d.estado}`}>
+                            {DEV_ESTADO_LABEL[d.estado] || d.estado}
+                          </span>
+                          <span>
+                            {st.bultos} bulto(s) · {st.piezas} pza · {money(st.valor)}
+                          </span>
+                        </div>
+                        <div className="dev-list-meta">{fmtDate(d.creado)}</div>
+                        {d.estado !== 'borrador' && st.pendientesPago > 0 && (
+                          <div className="dev-list-meta">
+                            Pendiente pago: {st.pendientesPago} · Pagadas: {st.pagadas}
+                          </div>
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div className="dev-detail">
+            {!selected ? (
+              <div className="rec-empty">Selecciona una devolución o crea una nueva.</div>
+            ) : (
+              <DevolucionDetail
+                key={selected.id + '-' + tick}
+                dev={selected}
+                onRefresh={refresh}
+                onError={setError}
+                onMsg={setMsg}
+                onEfectuar={onEfectuar}
+                onDelete={onDelete}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete }) {
+  const st = statsDevolucion(dev)
+  const total = totalBultos(dev)
+  const editable = dev.estado === 'borrador'
+
+  return (
+    <>
+      <div className="dev-detail-header">
+        <div>
+          <h4>
+            Devolución{' '}
+            <span className={`dev-estado dev-estado-${dev.estado}`}>
+              {DEV_ESTADO_LABEL[dev.estado]}
+            </span>
+          </h4>
+          <p className="dev-sub">
+            {st.bultos} bulto(s) · {st.piezas} pieza(s) · {money(st.valor)}
+            {dev.fecha_efectuada ? ` · Efectuada ${fmtDate(dev.fecha_efectuada)}` : ''}
+          </p>
+        </div>
+        <div className="dev-detail-actions">
+          {editable && (
+            <>
+              <button
+                type="button"
+                className="btn-sm"
+                onClick={() => {
+                  try {
+                    addBulto(dev.id)
+                    onRefresh()
+                  } catch (e) {
+                    onError(e.message || String(e))
+                  }
+                }}
+              >
+                + Bulto
+              </button>
+              <button type="button" className="btn-sm primary" onClick={onEfectuar}>
+                Marcar efectuada
+              </button>
+              <button type="button" className="btn-sm btn-danger" onClick={onDelete}>
+                Eliminar
+              </button>
+            </>
+          )}
+          {dev.estado === 'efectuada' && st.pendientesPago > 0 && (
+            <button
+              type="button"
+              className="btn-sm primary"
+              onClick={() => {
+                if (!window.confirm('¿Marcar TODAS las piezas de esta devolución como pagadas?')) return
+                try {
+                  marcarTodosPagados(dev.id)
+                  onMsg('Todas las piezas marcadas como pagadas.')
+                  onRefresh()
+                } catch (e) {
+                  onError(e.message || String(e))
+                }
+              }}
+            >
+              Marcar todas pagadas
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="dev-bultos">
+        {(dev.bultos || []).map((b) => (
+          <div key={b.id} className="dev-bulto">
+            <div className="dev-bulto-head">
+              <strong>
+                Bulto {labelBulto(b, total)}
+                {b.es_pieza_unica ? ' · pieza grande' : ''}
+              </strong>
+              <span>
+                {(b.items || []).length} pza ·{' '}
+                {money((b.items || []).reduce((s, it) => s + (Number(it.valor_neto) || 0), 0))}
+              </span>
+              {editable && (dev.bultos || []).length > 1 && (
+                <button
+                  type="button"
+                  className="btn-sm btn-danger"
+                  onClick={() => {
+                    try {
+                      removeBulto(dev.id, b.id)
+                      onRefresh()
+                    } catch (e) {
+                      onError(e.message || String(e))
+                    }
+                  }}
+                >
+                  Quitar bulto
+                </button>
+              )}
+            </div>
+            <ul className="dev-bulto-items">
+              {(b.items || []).map((it) => (
+                <li key={it.recambio_id}>
+                  <div className="dev-item-main">
+                    <span className="dev-mat">{it.material || '—'}</span>
+                    <span>{money(it.valor_neto)}</span>
+                    {!editable && (
+                      <span
+                        className="dev-badge-pago"
+                        style={{ background: it.pagado ? '#14b8a6' : '#f59e0b' }}
+                      >
+                        {it.pagado ? 'Pagado' : 'Pendiente pago'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="dev-item-meta">
+                    {it.descripcion || ''}
+                    {it.aviso ? ` · Aviso ${it.aviso}` : ''}
+                    {it.factura ? ` · Fact. ${it.factura}` : ''}
+                  </div>
+                  {editable && (
+                    <div className="dev-item-actions">
+                      <label>
+                        Mover a{' '}
+                        <select
+                          value={b.id}
+                          onChange={(e) => {
+                            try {
+                              moveItemToBulto(dev.id, it.recambio_id, e.target.value)
+                              onRefresh()
+                            } catch (err) {
+                              onError(err.message || String(err))
+                            }
+                          }}
+                        >
+                          {(dev.bultos || []).map((bb) => (
+                            <option key={bb.id} value={bb.id}>
+                              Bulto {labelBulto(bb, total)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-sm"
+                        onClick={() => {
+                          try {
+                            hacerBultoPropio(dev.id, it.recambio_id)
+                            onRefresh()
+                          } catch (err) {
+                            onError(err.message || String(err))
+                          }
+                        }}
+                      >
+                        Bulto propio
+                      </button>
+                    </div>
+                  )}
+                  {!editable && !it.pagado && (
+                    <button
+                      type="button"
+                      className="btn-sm primary"
+                      onClick={() => {
+                        try {
+                          setItemPagado(dev.id, it.recambio_id, true)
+                          onRefresh()
+                        } catch (err) {
+                          onError(err.message || String(err))
+                        }
+                      }}
+                    >
+                      Marcar pagado
+                    </button>
+                  )}
+                  {!editable && it.pagado && (
+                    <button
+                      type="button"
+                      className="btn-sm"
+                      onClick={() => {
+                        try {
+                          setItemPagado(dev.id, it.recambio_id, false)
+                          onRefresh()
+                        } catch (err) {
+                          onError(err.message || String(err))
+                        }
+                      }}
+                    >
+                      Desmarcar pago
+                    </button>
+                  )}
+                </li>
+              ))}
+              {!(b.items || []).length && (
+                <li className="dev-item-empty">Bulto vacío — mueve piezas aquí o elimínalo</li>
+              )}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
