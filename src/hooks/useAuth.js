@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
+import { clearSensitiveLocalData } from '../utils/clearSensitive'
 
 export function useAuth() {
   const [session, setSession] = useState(null)
@@ -56,6 +57,8 @@ export function useAuth() {
   }, [])
 
   const logout = useCallback(async () => {
+    // Limpiar datos sensibles del navegador antes de cerrar sesión
+    clearSensitiveLocalData()
     if (supabase) await supabase.auth.signOut()
     setSession(null)
     setUser(null)
