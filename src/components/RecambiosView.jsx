@@ -58,6 +58,29 @@ function labelEfectivo(r, idsEnviados) {
   return labelEstado(r.estado)
 }
 
+
+function mesClave(fecha) {
+  if (!fecha) return ''
+  const s = String(fecha).trim()
+  const dot = s.match(/^(\d{2})\.(\d{2})\.(\d{4})/)
+  if (dot) return `${dot[3]}-${dot[2]}`
+  const iso = s.match(/^(\d{4})-(\d{2})/)
+  if (iso) return `${iso[1]}-${iso[2]}`
+  const d = new Date(s)
+  if (!Number.isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  }
+  return ''
+}
+
+function labelMes(ym) {
+  if (!ym) return 'Sin fecha'
+  const [y, m] = ym.split('-')
+  const nombres = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']
+  const i = Number(m) - 1
+  return `${nombres[i] || m} ${y}`
+}
+
 function colorEfectivo(r, idsEnviados) {
   if (!r) return '#666'
   if (r.estado === 'pagado') return ESTADO_COLOR.pagado
@@ -80,6 +103,7 @@ export default function RecambiosView({ onChange }) {
   const [vistaStock, setVistaStock] = useState(false)
   const [notasDraft, setNotasDraft] = useState('')
   const [manualForm, setManualForm] = useState({ material: '', descripcion: '', cantidad: 1, valor_neto: '', estado: 'recibido' })
+  const [filtroMes, setFiltroMes] = useState('')
 
   const refresh = useCallback(() => {
     setTick((t) => t + 1)
@@ -128,10 +152,42 @@ export default function RecambiosView({ onChange }) {
     return [...set].sort()
   }, [all])
 
-  const facturasDisponibles = useMemo(() => {
-    const set = new Set(all.map((r) => r.factura).filter(Boolean))
-    return [...set].sort().reverse()
+  const facturasMeta = useMemo(() => {
+    const map = new Map()
+    for (const r of all) {
+      if (!r.factura) continue
+      if (!map.has(r.factura)) {
+        map.set(r.factura, {
+          factura: r.factura,
+          fecha: r.fecha_factura || '',
+          mes: mesClave(r.fecha_factura),
+          n: 0,
+        })
+      }
+      const g = map.get(r.factura)
+      g.n += 1
+      if (!g.fecha && r.fecha_factura) {
+        g.fecha = r.fecha_factura
+        g.mes = mesClave(r.fecha_factura)
+      }
+    }
+    return [...map.values()].sort((a, b) => {
+      const ma = a.mes || '0000-00'
+      const mb = b.mes || '0000-00'
+      if (ma !== mb) return mb.localeCompare(ma)
+      return String(b.factura).localeCompare(String(a.factura))
+    })
   }, [all])
+
+  const mesesDisponibles = useMemo(() => {
+    const set = new Set(facturasMeta.map((f) => f.mes).filter(Boolean))
+    return [...set].sort().reverse()
+  }, [facturasMeta])
+
+  const facturasFiltradas = useMemo(() => {
+    if (!filtroMes) return facturasMeta
+    return facturasMeta.filter((f) => f.mes === filtroMes)
+  }, [facturasMeta, filtroMes])
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -650,28 +706,47 @@ export default function RecambiosView({ onChange }) {
         </div>
       )}
 
-      {facturasDisponibles.length > 0 && (
+      {facturasMeta.length > 0 && (
         <div className="rec-facturas">
-          <h4>Facturas importadas</h4>
+          <div className="rec-facturas-head" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <h4 style={{ margin: 0 }}>Facturas importadas</h4>
+            <select
+              className="filter-select"
+              value={filtroMes}
+              onChange={(e) => setFiltroMes(e.target.value)}
+              title="Filtrar facturas por mes"
+            >
+              <option value="">Todos los meses ({facturasMeta.length})</option>
+              {mesesDisponibles.map((m) => (
+                <option key={m} value={m}>
+                  {labelMes(m)} ({facturasMeta.filter((f) => f.mes === m).length})
+                </option>
+              ))}
+            </select>
+          </div>
           <ul>
-            {facturasDisponibles.map((f) => {
-              const n = all.filter((r) => r.factura === f).length
-              return (
-                <li key={f}>
-                  <span>
-                    {f} · {n} línea(s)
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-sm btn-danger"
-                    onClick={() => onDeleteFactura(f)}
-                  >
-                    Quitar
-                  </button>
-                </li>
-              )
-            })}
+            {facturasFiltradas.map((f) => (
+              <li key={f.factura}>
+                <span>
+                  {f.factura}
+                  {' · '}
+                  {f.fecha || 'sin fecha'}
+                  {' · '}
+                  {f.n} línea(s)
+                </span>
+                <button
+                  type="button"
+                  className="btn-sm btn-danger"
+                  onClick={() => onDeleteFactura(f.factura)}
+                >
+                  Quitar
+                </button>
+              </li>
+            ))}
           </ul>
+          {facturasFiltradas.length === 0 && (
+            <p className="rec-sub">No hay facturas en ese mes.</p>
+          )}
         </div>
       )}
     </div>
