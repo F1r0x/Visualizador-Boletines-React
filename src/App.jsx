@@ -27,6 +27,7 @@ import {
   aplicarMetaDesdeCache,
   isOnline,
 } from './utils/offlineCache'
+import { hydrateFromDatabase, startAutoSyncListeners, autoSaveBatch } from './utils/autoSync'
 
 const WEBHOOK_URL = 'https://n8n.automatizatutrabajo.com/webhook/boletines'
 
@@ -72,6 +73,42 @@ export default function App() {
   const [vista, setVista] = useState('lista')
   const [scrollToAviso, setScrollToAviso] = useState(null)
   const inputRef = useRef(null)
+  const avisosRef = useRef([])
+  avisosRef.current = avisos
+
+  useEffect(() => {
+    if (!authEnabled || !isAuthenticated) return undefined
+    let stop = () => {}
+    let cancel = false
+    ;(async () => {
+      const res = await hydrateFromDatabase()
+      if (cancel) return
+      if (Array.isArray(res.avisos) && res.avisos.length) {
+        const lista = aplicarCitasDesdeHorario(res.avisos, {
+          forzar: true,
+          nombreArchivo: res.batchNombre || '',
+        })
+        setAvisos(lista)
+        setMetaTick((t) => t + 1)
+        setStatus({
+          msg: `Base de datos: ${lista.length} avisos${
+            res.batchNombre ? ` · ${res.batchNombre}` : ''
+          } · ${res.recambios || 0} recambios · ${res.devoluciones || 0} devoluciones.`,
+          type: 'success',
+        })
+      } else if (res.ok) {
+        setStatus({
+          msg: `Base de datos conectada · ${res.recambios || 0} recambios · ${res.devoluciones || 0} devoluciones.`,
+          type: 'success',
+        })
+      }
+      if (!cancel) stop = startAutoSyncListeners(() => avisosRef.current)
+    })()
+    return () => {
+      cancel = true
+      stop()
+    }
+  }, [authEnabled, isAuthenticated])
 
   useEffect(() => {
     // Si hay autenticación activa, no restauramos avisos desde localStorage.
@@ -242,6 +279,7 @@ export default function App() {
       setAvisos(lista)
       setMetaTick((t) => t + 1)
       guardarEnHistorial(lista, nombrePdf || 'Boletin PDF')
+      autoSaveBatch(nombrePdf || 'Boletin PDF', lista)
       const conHora = lista.filter((a) => a.horario).length
       setStatus({
         msg: `PDF procesado: ${lista.length} avisos${

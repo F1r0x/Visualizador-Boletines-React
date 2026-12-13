@@ -154,6 +154,12 @@ export function deleteDevolucion(id) {
     throw new Error('Solo se pueden eliminar devoluciones en borrador.')
   }
   saveAll(loadAll().filter((x) => x.id !== id))
+  import('./devolucionesCloud')
+    .then(({ isSupabaseConfigured, cloudDeleteDevolucion }) => {
+      if (!isSupabaseConfigured || !id) return
+      return cloudDeleteDevolucion(id)
+    })
+    .catch((e) => console.warn('[cloud delete devolucion]', e))
 }
 
 export function labelBulto(bulto, totalBultosCount) {

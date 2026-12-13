@@ -309,11 +309,23 @@ export function updateRecambio(id, patch = {}) {
 
 export function deleteRecambio(id) {
   saveAll(listRecambios().filter((r) => r.id !== id))
+  import('./recambiosCloud')
+    .then(({ isSupabaseConfigured, cloudDeleteRecambio }) => {
+      if (!isSupabaseConfigured || !id) return
+      return cloudDeleteRecambio(id)
+    })
+    .catch((e) => console.warn('[cloud delete recambio]', e))
 }
 
 export function deleteByFactura(facturaNum) {
   const fac = String(facturaNum || '')
   saveAll(listRecambios().filter((r) => String(r.factura || '') !== fac))
+  import('./recambiosCloud')
+    .then(({ isSupabaseConfigured, cloudDeleteRecambiosByFactura }) => {
+      if (!isSupabaseConfigured || !fac) return
+      return cloudDeleteRecambiosByFactura(fac)
+    })
+    .catch((e) => console.warn('[cloud delete factura]', e))
 }
 
 export function recambiosPorEstado(estado) {

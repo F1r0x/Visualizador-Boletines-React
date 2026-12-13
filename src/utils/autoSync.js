@@ -6,9 +6,13 @@
  * - Conflictos: last-write-wins + fusión de piezas/checklist/adjuntos
  */
 
-import { isSupabaseConfigured, cloudUpsertPreparacion, cloudSyncMeta, cloudSaveBatch } from './db'
+import { isSupabaseConfigured, cloudUpsertPreparacion, cloudSyncMeta, cloudSaveBatch, cloudListBatches, cloudLoadBatch } from './db'
 import { listPreparaciones, getPreparacion, updatePreparacion } from './preparaciones'
 import { isOnline } from './offlineCache'
+import { listRecambios, applyRemoteRecambios } from './recambios'
+import { cloudListRecambios, cloudUpsertRecambiosBatch } from './recambiosCloud'
+import { listDevoluciones, applyRemoteDevoluciones } from './devoluciones'
+import { cloudListDevoluciones, cloudUpsertDevolucionesBatch } from './devolucionesCloud'
 
 const QUEUE_KEY = 'boletines-sync-queue-v1'
 const DEBOUNCE_MS = 900
@@ -16,15 +20,17 @@ const DEBOUNCE_MS = 900
 function loadQueue() {
   try {
     const raw = localStorage.getItem(QUEUE_KEY)
-    if (!raw) return { preps: [], meta: false, batches: [] }
+    if (!raw) return { preps: [], meta: false, batches: [], recambios: false, devoluciones: false }
     const q = JSON.parse(raw)
     return {
       preps: Array.isArray(q.preps) ? q.preps : [],
       meta: !!q.meta,
       batches: Array.isArray(q.batches) ? q.batches : [],
+      recambios: !!q.recambios,
+      devoluciones: !!q.devoluciones,
     }
   } catch {
-    return { preps: [], meta: false, batches: [] }
+    return { preps: [], meta: false, batches: [], recambios: false, devoluciones: false }
   }
 }
 
@@ -59,7 +65,118 @@ function enqueueBatch(nombre, avisos) {
   saveQueue(q)
 }
 
-const timers = { prep: new Map(), meta: null }
+const timers = { prep: new Map(), meta: null, recambios: null, devoluciones: null }
+
+function markQueue(flag) {
+  const q = loadQueue()
+  q[flag] = true
+  saveQueue(q)
+}
+
+export function scheduleRecambiosCloudSync() {
+  if (!isSupabaseConfigured) return
+  markQueue('recambios')
+  if (timers.recambios) clearTimeout(timers.recambios)
+  timers.recambios = setTimeout(() => {
+    timers.recambios = null
+    flushRecambios()
+  }, DEBOUNCE_MS)
+}
+
+export function scheduleDevolucionesCloudSync() {
+  if (!isSupabaseConfigured) return
+  markQueue('devoluciones')
+  if (timers.devoluciones) clearTimeout(timers.devoluciones)
+  timers.devoluciones = setTimeout(() => {
+    timers.devoluciones = null
+    flushDevoluciones()
+  }, DEBOUNCE_MS)
+}
+
+async function flushRecambios() {
+  if (!isSupabaseConfigured) return { ok: false, reason: 'no-config' }
+  if (!isOnline()) return { ok: false, reason: 'offline' }
+  const local = listRecambios()
+  if (!local.length) {
+    const q = loadQueue()
+    q.recambios = false
+    saveQueue(q)
+    return { ok: true, skipped: 'empty' }
+  }
+  try {
+    await cloudUpsertRecambiosBatch(local)
+    const q = loadQueue()
+    q.recambios = false
+    saveQueue(q)
+    return { ok: true, count: local.length }
+  } catch (err) {
+    console.warn('[autoSync recambios]', err?.message || err)
+    return { ok: false, error: err }
+  }
+}
+
+async function flushDevoluciones() {
+  if (!isSupabaseConfigured) return { ok: false, reason: 'no-config' }
+  if (!isOnline()) return { ok: false, reason: 'offline' }
+  const local = listDevoluciones()
+  if (!local.length) {
+    const q = loadQueue()
+    q.devoluciones = false
+    saveQueue(q)
+    return { ok: true, skipped: 'empty' }
+  }
+  try {
+    await cloudUpsertDevolucionesBatch(local)
+    const q = loadQueue()
+    q.devoluciones = false
+    saveQueue(q)
+    return { ok: true, count: local.length }
+  } catch (err) {
+    console.warn('[autoSync devoluciones]', err?.message || err)
+    return { ok: false, error: err }
+  }
+}
+
+/** Carga avisos, recambios y devoluciones desde Supabase y deja la nube al día. */
+export async function hydrateFromDatabase() {
+  if (!isSupabaseConfigured || !isOnline()) return { ok: false }
+  const result = { ok: true, avisos: null, batchNombre: '', recambios: 0, devoluciones: 0 }
+
+  try {
+    const batches = await cloudListBatches()
+    if (batches[0]?.id) {
+      result.avisos = await cloudLoadBatch(batches[0].id)
+      result.batchNombre = batches[0].nombre || ''
+    }
+  } catch (err) {
+    console.warn('[hydrate avisos]', err?.message || err)
+    result.avisosError = err?.message || String(err)
+  }
+
+  try {
+    const remote = await cloudListRecambios()
+    if (remote.length) applyRemoteRecambios(remote)
+    const local = listRecambios()
+    if (local.length) await cloudUpsertRecambiosBatch(local)
+    result.recambios = local.length
+  } catch (err) {
+    console.warn('[hydrate recambios]', err?.message || err)
+    result.recambiosError = err?.message || String(err)
+  }
+
+  try {
+    const remote = await cloudListDevoluciones()
+    if (remote.length) applyRemoteDevoluciones(remote)
+    const local = listDevoluciones()
+    if (local.length) await cloudUpsertDevolucionesBatch(local)
+    result.devoluciones = local.length
+  } catch (err) {
+    console.warn('[hydrate devoluciones]', err?.message || err)
+    result.devolucionesError = err?.message || String(err)
+  }
+
+  return result
+}
 
 export function schedulePrepCloudSync(prepOrId) {
   const id = typeof prepOrId === 'string' ? prepOrId : prepOrId?.id
@@ -206,6 +323,18 @@ export async function flushSyncQueue(opts = {}) {
     }
   }
 
+  const qRec = loadQueue()
+  if (qRec.recambios) {
+    const r = await flushRecambios()
+    results.recambios = r.ok ? r.count || 0 : 0
+    if (r.error) results.errors.push(String(r.error?.message || r.error))
+  }
+  if (loadQueue().devoluciones) {
+    const r = await flushDevoluciones()
+    results.devoluciones = r.ok ? r.count || 0 : 0
+    if (r.error) results.errors.push(String(r.error?.message || r.error))
+  }
+
   return { flushed: true, ...results }
 }
 
@@ -229,7 +358,7 @@ export async function syncAllPreparacionesNow() {
 
 export function pendingSyncCount() {
   const q = loadQueue()
-  return q.preps.length + q.batches.length + (q.meta ? 1 : 0)
+  return q.preps.length + q.batches.length + (q.meta ? 1 : 0) + (q.recambios ? 1 : 0) + (q.devoluciones ? 1 : 0)
 }
 
 export function startAutoSyncListeners(getAvisos) {
@@ -259,6 +388,8 @@ export function startAutoSyncListeners(getAvisos) {
   window.addEventListener('online', onOnline)
   window.addEventListener('boletines-prep-changed', onPrep)
   window.addEventListener('boletines-meta-changed', onMeta)
+  window.addEventListener('boletines-recambios-changed', scheduleRecambiosCloudSync)
+  window.addEventListener('boletines-devoluciones-changed', scheduleDevolucionesCloudSync)
 
   if (isOnline()) onOnline()
 
@@ -266,5 +397,7 @@ export function startAutoSyncListeners(getAvisos) {
     window.removeEventListener('online', onOnline)
     window.removeEventListener('boletines-prep-changed', onPrep)
     window.removeEventListener('boletines-meta-changed', onMeta)
+    window.removeEventListener('boletines-recambios-changed', scheduleRecambiosCloudSync)
+    window.removeEventListener('boletines-devoluciones-changed', scheduleDevolucionesCloudSync)
   }
 }
