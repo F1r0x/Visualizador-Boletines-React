@@ -14,7 +14,6 @@ export const WEBHOOK_RECAMBIOS =
 
 /**
  * Extrae el payload { factura, lineas, ... } de la respuesta del webhook n8n.
- * Acepta varias formas: array, {json:...}, lineas directas, o anidadas en pedidos/por_aviso.
  */
 export function normalizarRespuestaFactura(data) {
   if (data == null) return null
@@ -33,7 +32,6 @@ export function normalizarRespuestaFactura(data) {
 
   if (!payload || typeof payload !== 'object') return null
 
-  // Si no hay lineas, intentar construirlas desde pedidos o por_aviso
   if (!Array.isArray(payload.lineas) || payload.lineas.length === 0) {
     const lineas = []
 
@@ -112,8 +110,7 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
 
       if (!rawText || !rawText.trim()) {
         throw new Error(
-          'n8n respondió vacío (200 sin cuerpo). Revisa el nodo "Extraer Data": ' +
-            'Input Binary Field debe ser "data0". Activa el workflow y mira el historial de ejecución.'
+          'n8n respondió vacío (200 sin cuerpo). Revisa el nodo "Extraer Data": Input Binary Field debe ser "data0".'
         )
       }
 
@@ -129,15 +126,15 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
       const payload = normalizarRespuestaFactura(data)
       if (!payload) {
         throw new Error(
-          'JSON recibido pero sin factura/lineas. Revisa el nodo Code. Inicio respuesta: ' +
-            rawText.slice(0, 160)
+          'JSON recibido pero sin factura/lineas. Inicio: ' + rawText.slice(0, 200)
         )
       }
 
       if (!payload.lineas || !payload.lineas.length) {
+        const keys = payload ? Object.keys(payload).join(', ') : 'null'
         throw new Error(
-          'n8n no extrajo ninguna línea de material. ¿Es un PDF de factura BSH? ' +
-            'Revisa la ejecución del nodo Code en n8n.'
+          'No se encontraron lineas. Claves del payload: ' + keys +
+          ' | Inicio respuesta: ' + rawText.slice(0, 220)
         )
       }
 
