@@ -26,6 +26,7 @@ import {
   cloudListDevoluciones,
   cloudDeleteDevolucion,
 } from '../utils/devolucionesCloud'
+import VerificarAbonoPdf from './VerificarAbonoPdf'
 
 function money(n) {
   if (n == null || Number.isNaN(Number(n))) return '—'
@@ -200,6 +201,13 @@ export default function DevolucionesView({ onChange }) {
           </button>
           <button
             type="button"
+            className={`btn-sm${tab === 'verificar' ? ' primary' : ''}`}
+            onClick={() => setTab('verificar')}
+          >
+            Verificar abono PDF
+          </button>
+          <button
+            type="button"
             className="btn-sm"
             disabled={!isSupabaseConfigured}
             onClick={pullCloud}
@@ -237,7 +245,15 @@ export default function DevolucionesView({ onChange }) {
       {error && <div className="rec-error">{error}</div>}
       {msg && <div className="rec-import-msg">{msg}</div>}
 
-      {tab === 'pagos' ? (
+      {tab === 'verificar' ? (
+        <VerificarAbonoPdf
+          onApplied={(n) => {
+            setMsg(`${n} pieza(s) marcadas como pagadas a partir de la factura rectificativa.`)
+            refresh()
+            pushCloud()
+          }}
+        />
+      ) : tab === 'pagos' ? (
         <div className="dev-pagos">
           <p className="dev-sub">
             Lista de piezas ya devueltas pendientes de que BSH abone el importe. Márcalas cuando
