@@ -14,34 +14,53 @@ export const WEBHOOK_RECAMBIOS =
 
 /**
  * Extrae el payload { factura, lineas, ... } de la respuesta del webhook n8n.
+ * Acepta varias formas: array, {json:...}, lineas directas, o anidadas en pedidos/por_aviso.
  */
 export function normalizarRespuestaFactura(data) {
   if (data == null) return null
   let payload = data
+
   if (Array.isArray(data)) {
-    // Respond to Webhook → [ { factura, lineas, ... } ]
     payload =
-      data.find((x) => x && (Array.isArray(x.lineas) || x.factura)) ||
-      data.find((x) => x && x.json && (x.json.lineas || x.json.factura))?.json ||
+      data.find((x) => x && (Array.isArray(x.lineas) || x.factura || Array.isArray(x.pedidos))) ||
+      data.find((x) => x && x.json && (x.json.lineas || x.json.factura || Array.isArray(x.json.pedidos)))?.json ||
       data[0]?.json ||
       data[0] ||
       null
-  } else if (data.json && (data.json.lineas || data.json.factura)) {
+  } else if (data.json && (data.json.lineas || data.json.factura || Array.isArray(data.json.pedidos))) {
     payload = data.json
   }
+
   if (!payload || typeof payload !== 'object') return null
-  if (!Array.isArray(payload.lineas)) {
-    // a veces solo viene por_aviso / pedidos
+
+  // Si no hay lineas, intentar construirlas desde pedidos o por_aviso
+  if (!Array.isArray(payload.lineas) || payload.lineas.length === 0) {
+    const lineas = []
+
     if (Array.isArray(payload.pedidos)) {
-      const lineas = []
       for (const p of payload.pedidos) {
         if (Array.isArray(p.lineas)) lineas.push(...p.lineas)
       }
-      payload = { ...payload, lineas }
-    } else {
-      payload = { ...payload, lineas: [] }
     }
+
+    if (lineas.length === 0 && Array.isArray(payload.por_aviso)) {
+      for (const a of payload.por_aviso) {
+        if (Array.isArray(a.materiales)) {
+          for (const m of a.materiales) {
+            lineas.push({
+              ...m,
+              aviso: a.aviso,
+              servicio: a.servicio,
+              pedido_bsh: m.pedido_bsh || null,
+            })
+          }
+        }
+      }
+    }
+
+    payload = { ...payload, lineas }
   }
+
   return payload
 }
 
@@ -80,7 +99,6 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
     onStatus?.('Subiendo PDF a n8n y extrayendo recambios…')
     try {
       const formData = new FormData()
-      // Campo "data" = binaryPropertyName del Webhook y del Extract From File
       formData.append('data', pdfFile, pdfFile.name)
 
       const res = await fetch(WEBHOOK_RECAMBIOS, { method: 'POST', body: formData })
@@ -95,7 +113,7 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
       if (!rawText || !rawText.trim()) {
         throw new Error(
           'n8n respondió vacío (200 sin cuerpo). Revisa el nodo "Extraer Data": ' +
-            'Input Binary Field debe ser "data". Activa el workflow y mira el historial de ejecución.'
+            'Input Binary Field debe ser "data0". Activa el workflow y mira el historial de ejecución.'
         )
       }
 
@@ -116,7 +134,7 @@ export default function RecambiosPdfImport({ onImported, onError, onStatus }) {
         )
       }
 
-      if (!payload.lineas.length) {
+      if (!payload.lineas || !payload.lineas.length) {
         throw new Error(
           'n8n no extrajo ninguna línea de material. ¿Es un PDF de factura BSH? ' +
             'Revisa la ejecución del nodo Code en n8n.'
