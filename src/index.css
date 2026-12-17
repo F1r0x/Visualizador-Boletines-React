@@ -50,7 +50,12 @@ html[data-theme='light'] {
 }
 .theme-select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .header-actions-top { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
-.theme-bar-floating { position: fixed; top: 0.75rem; right: 0.75rem; z-index: 50; }
+.theme-bar-floating {
+  position: fixed;
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  z-index: 50;
+}
 
 html[data-theme='light'] .aviso-prep-btn {
   background: #0f766e !important; border-color: #0d9488 !important; color: #fff !important;
@@ -76,8 +81,14 @@ body {
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
-  padding: 1.25rem 1.5rem 2rem;
+  min-height: 100dvh;
+  padding:
+    max(1rem, env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom))
+    max(1rem, env(safe-area-inset-left));
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 .container { max-width: 1140px; margin: 0 auto; }

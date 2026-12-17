@@ -410,7 +410,7 @@ export default function RecambiosView({ onChange }) {
       {showManual && (
         <form className="rec-import" onSubmit={onManualSubmit}>
           <p className="rec-import-hint">Alta manual de un recambio (código y descripción obligatorios).</p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <div className="rec-manual-grid">
             <input
               placeholder="Código material *"
               value={manualForm.material}
