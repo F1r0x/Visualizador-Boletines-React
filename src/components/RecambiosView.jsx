@@ -6,7 +6,6 @@ import {
   updateRecambio,
   deleteRecambio,
   deleteByFactura,
-  statsRecambios,
   listadoADevolver,
   listadoConsulta,
   accionesDisponibles,
@@ -43,19 +42,23 @@ function idsEnDevolucionEfectuada() {
     if (d.estado !== 'efectuada' && d.estado !== 'cerrada') continue
     for (const b of d.bultos || []) {
       for (const it of b.items || []) {
-        if (it.recambio_id) ids.add(it.recambio_id)
+        if (it.recambio_id) ids.add(String(it.recambio_id))
       }
     }
   }
   return ids
 }
 
+function estadoEfectivoDe(r, idsEnviados) {
+  if (!r) return ''
+  if (r.estado === 'pagado') return 'pagado'
+  if (r.estado === 'devuelto' || (idsEnviados && idsEnviados.has(String(r.id)))) return 'devuelto'
+  return r.estado || ''
+}
+
 function labelEfectivo(r, idsEnviados) {
-  if (!r) return '—'
-  if (r.estado === 'devuelto' || r.estado === 'pagado' || (idsEnviados && idsEnviados.has(r.id))) {
-    return r.estado === 'pagado' ? 'Pagado' : 'Devuelto'
-  }
-  return labelEstado(r.estado)
+  const est = estadoEfectivoDe(r, idsEnviados)
+  return est ? labelEstado(est) : '—'
 }
 
 
@@ -83,9 +86,8 @@ function labelMes(ym) {
 
 function colorEfectivo(r, idsEnviados) {
   if (!r) return '#666'
-  if (r.estado === 'pagado') return ESTADO_COLOR.pagado
-  if (r.estado === 'devuelto' || (idsEnviados && idsEnviados.has(r.id))) return ESTADO_COLOR.devuelto
-  return ESTADO_COLOR[r.estado] || '#666'
+  const est = estadoEfectivoDe(r, idsEnviados)
+  return ESTADO_COLOR[est] || '#666'
 }
 
 export default function RecambiosView({ onChange }) {
@@ -122,25 +124,41 @@ export default function RecambiosView({ onChange }) {
 
   const all = useMemo(() => listRecambios(), [tick])
   const idsEnviados = useMemo(() => idsEnDevolucionEfectuada(), [tick])
-  const statsRaw = useMemo(() => statsRecambios(), [tick])
 
-  // Ajustar stats: a_devolver no cuenta piezas ya enviadas
+  // Mismos criterios que la etiqueta: una pieza dentro de una devolución
+  // efectuada o cerrada cuenta como Devuelto aunque el estado guardado
+  // siga siendo "a devolver".
   const stats = useMemo(() => {
-    const s = { ...statsRaw }
-    let aDevolverEfectivo = 0
-    let valorDevolverEfectivo = 0
-    for (const r of all) {
-      if (r.estado === 'a_devolver' && !idsEnviados.has(r.id)) {
-        aDevolverEfectivo += r.cantidad || 1
-        valorDevolverEfectivo += r.valor_neto || 0
-      }
+    const s = {
+      total: all.length,
+      pedido: 0,
+      recibido: 0,
+      en_furgoneta: 0,
+      utilizado: 0,
+      a_devolver: 0,
+      devuelto: 0,
+      pagado: 0,
+      consulta: 0,
+      valor_stock: 0,
+      valor_a_devolver: 0,
+      valor_consulta: 0,
     }
-    s.a_devolver = aDevolverEfectivo
-    s.valor_a_devolver = Math.round(valorDevolverEfectivo * 100) / 100
+    for (const r of all) {
+      const qty = Number(r.cantidad) > 0 ? Number(r.cantidad) : 1
+      const estado = estadoEfectivoDe(r, idsEnviados)
+      if (Object.prototype.hasOwnProperty.call(s, estado)) s[estado] += qty
+      const valor = Number(r.valor_neto) || 0
+      if (estado === 'en_furgoneta' || estado === 'recibido') s.valor_stock += valor
+      if (estado === 'a_devolver') s.valor_a_devolver += valor
+      if (estado === 'consulta') s.valor_consulta += valor
+    }
+    s.valor_stock = Math.round(s.valor_stock * 100) / 100
+    s.valor_a_devolver = Math.round(s.valor_a_devolver * 100) / 100
+    s.valor_consulta = Math.round(s.valor_consulta * 100) / 100
     return s
-  }, [statsRaw, all, idsEnviados])
+  }, [all, idsEnviados])
 
-  const aDevolver = useMemo(() => listadoADevolver().filter((r) => !idsEnviados.has(r.id)), [tick, idsEnviados])
+  const aDevolver = useMemo(() => listadoADevolver().filter((r) => !idsEnviados.has(String(r.id))), [tick, idsEnviados])
   const enConsulta = useMemo(() => listadoConsulta(), [tick])
 
   const avisosDisponibles = useMemo(() => {
@@ -192,9 +210,7 @@ export default function RecambiosView({ onChange }) {
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
     return all.filter((r) => {
-      const estadoEfectivo = (r.estado === 'devuelto' || r.estado === 'pagado' || idsEnviados.has(r.id))
-        ? (r.estado === 'pagado' ? 'pagado' : 'devuelto')
-        : r.estado
+      const estadoEfectivo = estadoEfectivoDe(r, idsEnviados)
       if (filtroEstado && estadoEfectivo !== filtroEstado) return false
       if (filtroAviso) {
         const a = filtroAviso
@@ -537,9 +553,7 @@ export default function RecambiosView({ onChange }) {
                   const g = map.get(k)
                   g.cantidad += r.cantidad || 1
                   g.valor += r.valor_neto || 0
-                  const est = (r.estado === 'devuelto' || r.estado === 'pagado' || idsEnviados.has(r.id))
-                    ? (r.estado === 'pagado' ? 'pagado' : 'devuelto')
-                    : r.estado
+                  const est = estadoEfectivoDe(r, idsEnviados)
                   g.estados[est] = (g.estados[est] || 0) + (r.cantidad || 1)
                 }
                 return [...map.values()].map((g) => (
