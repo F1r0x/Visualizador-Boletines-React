@@ -248,6 +248,46 @@ export function createRecambioManual(datos = {}) {
   return item
 }
 
+export function aplicarCambiosEstado(cambios) {
+  const list = listRecambios().map((r) => ({ ...r }))
+  const byId = new Map(list.map((r, i) => [String(r.id), i]))
+  const now = new Date().toISOString()
+  const planned = []
+
+  for (const c of cambios || []) {
+    if (!c?.id || !c.estado) continue
+    if (!ESTADOS_RECAMBIO.includes(c.estado)) {
+      throw new Error(`Estado no válido: ${c.estado}`)
+    }
+    const i = byId.get(String(c.id))
+    if (i == null) throw new Error('Pieza no encontrada en el almacén')
+    const actual = list[i]
+    if (actual.estado === c.estado) continue
+    if (!puedeCambiarEstado(actual.estado, c.estado)) {
+      throw new Error(
+        `No se puede pasar «${actual.material || actual.id}» de «${labelEstado(actual.estado)}» a «${labelEstado(c.estado)}»`
+      )
+    }
+    planned.push({ i, estado: c.estado, origen: c.origen || 'manual' })
+  }
+
+  if (!planned.length) return []
+
+  for (const p of planned) {
+    const actual = list[p.i]
+    const hist = Array.isArray(actual.historial_estados) ? [...actual.historial_estados] : []
+    hist.push({ estado: p.estado, en: now, origen: p.origen })
+    list[p.i] = {
+      ...actual,
+      estado: p.estado,
+      historial_estados: hist,
+      actualizado: now,
+    }
+  }
+  saveAll(list)
+  return planned.map((p) => list[p.i])
+}
+
 export function setEstadoRecambio(id, nuevoEstado, opts = {}) {
   if (!ESTADOS_RECAMBIO.includes(nuevoEstado)) {
     throw new Error(`Estado no válido: ${nuevoEstado}`)

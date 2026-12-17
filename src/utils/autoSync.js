@@ -11,7 +11,7 @@ import { listPreparaciones, getPreparacion, updatePreparacion } from './preparac
 import { isOnline } from './offlineCache'
 import { listRecambios, applyRemoteRecambios } from './recambios'
 import { cloudListRecambios, cloudUpsertRecambiosBatch } from './recambiosCloud'
-import { listDevoluciones, applyRemoteDevoluciones } from './devoluciones'
+import { listDevoluciones, applyRemoteDevoluciones, sincronizarEstadoConBultos } from './devoluciones'
 import { cloudListDevoluciones, cloudUpsertDevolucionesBatch } from './devolucionesCloud'
 
 const QUEUE_KEY = 'boletines-sync-queue-v1'
@@ -173,6 +173,16 @@ export async function hydrateFromDatabase() {
   } catch (err) {
     console.warn('[hydrate devoluciones]', err?.message || err)
     result.devolucionesError = err?.message || String(err)
+  }
+
+  try {
+    const synced = sincronizarEstadoConBultos()
+    if (synced.changed) {
+      await cloudUpsertRecambiosBatch(listRecambios())
+      result.estadosAlineados = synced.changed
+    }
+  } catch (err) {
+    console.warn('[hydrate estados bultos]', err?.message || err)
   }
 
   return result

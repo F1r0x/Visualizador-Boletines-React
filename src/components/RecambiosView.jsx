@@ -15,7 +15,7 @@ import {
   labelEstado,
   createRecambioManual,
 } from '../utils/recambios'
-import { listDevoluciones } from '../utils/devoluciones'
+import { listDevoluciones, sincronizarEstadoConBultos } from '../utils/devoluciones'
 import RecambiosPdfImport from './RecambiosPdfImport'
 
 function formatMoney(n) {
@@ -113,6 +113,10 @@ export default function RecambiosView({ onChange }) {
   }, [onChange])
 
   useEffect(() => {
+    sincronizarEstadoConBultos()
+  }, [])
+
+  useEffect(() => {
     const onEv = () => setTick((t) => t + 1)
     window.addEventListener('boletines-recambios-changed', onEv)
     window.addEventListener('boletines-devoluciones-changed', onEv)
@@ -125,9 +129,8 @@ export default function RecambiosView({ onChange }) {
   const all = useMemo(() => listRecambios(), [tick])
   const idsEnviados = useMemo(() => idsEnDevolucionEfectuada(), [tick])
 
-  // Mismos criterios que la etiqueta: una pieza dentro de una devolución
-  // efectuada o cerrada cuenta como Devuelto aunque el estado guardado
-  // siga siendo "a devolver".
+  // Solo cuentan como Devuelto las piezas cuyo bulto ya se envió
+  // (devolución efectuada o cerrada), no las que siguen en borrador.
   const stats = useMemo(() => {
     const s = {
       total: all.length,
@@ -315,7 +318,7 @@ export default function RecambiosView({ onChange }) {
           <h2 className="rec-title">Recambios / almacén</h2>
           <p className="rec-sub">
             Facturas BSH · estados: Pedido → Recibido → Furgoneta / Utilizado / Devolver · Consulta
-            (incidencia). Piezas en devoluciones efectuadas muestran etiqueta Devuelto.
+            (incidencia). «A devolver» pasa a «Devuelto» solo cuando se envían los bultos.
           </p>
         </div>
         <div className="rec-toolbar-actions">

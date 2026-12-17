@@ -4,7 +4,8 @@
  * Flujo:
  *  1. Piezas en estado `a_devolver`
  *  2. Crear devolución y repartir en bultos (1/N, 2/N…)
- *  3. Marcar devolución como efectuada → piezas pasan a `devuelto`
+ *  3. Enviar los bultos (devolución efectuada) → solo entonces las piezas
+ *     en `a_devolver` pasan a `devuelto`
  *  4. Cuando llega el ingreso, marcar cada línea como pagada → `pagado`
  */
 
@@ -12,7 +13,8 @@ import {
   listRecambios,
   getRecambio,
   setEstadoRecambio,
-  ESTADOS_RECAMBIO,
+  aplicarCambiosEstado,
+  labelEstado,
 } from './recambios'
 
 const KEY = 'boletines-devoluciones-v1'
@@ -289,7 +291,7 @@ export function efectuarDevolucion(devId) {
   if (!(d.bultos || []).length) throw new Error('No hay bultos')
 
   const errores = []
-  const cambiados = []
+  const cambios = []
 
   for (const b of d.bultos) {
     for (const it of b.items || []) {
@@ -298,18 +300,16 @@ export function efectuarDevolucion(devId) {
         errores.push(`Pieza ${it.material || it.recambio_id} no encontrada en el almacén`)
         continue
       }
-      if (r.estado === 'a_devolver' || r.estado === 'recibido' || r.estado === 'en_furgoneta') {
-        try {
-          setEstadoRecambio(it.recambio_id, 'devuelto', { origen: `devolucion:${devId}` })
-          cambiados.push(it.material || it.recambio_id)
-        } catch (e) {
-          errores.push(
-            `No se pudo pasar ${it.material || it.recambio_id} a Devuelto: ${e.message || e}`
-          )
-        }
-      } else if (r.estado !== 'devuelto' && r.estado !== 'pagado') {
+      if (r.estado === 'devuelto' || r.estado === 'pagado') continue
+      if (r.estado === 'a_devolver') {
+        cambios.push({
+          id: r.id,
+          estado: 'devuelto',
+          origen: `devolucion:${devId}`,
+        })
+      } else {
         errores.push(
-          `${it.material || it.recambio_id} está en estado «${r.estado}» y no se puede devolver automáticamente`
+          `${it.material || it.recambio_id} está en «${labelEstado(r.estado)}», no en «A devolver». No se envía el bulto y no se cambia ninguna pieza.`
         )
       }
     }
@@ -317,17 +317,62 @@ export function efectuarDevolucion(devId) {
 
   if (errores.length) {
     throw new Error(
-      'No se pudo efectuar la devolución:\n' + errores.slice(0, 5).join('\n') +
-      (errores.length > 5 ? `\n… y ${errores.length - 5} más` : '')
+      'No se han enviado los bultos. Ninguna pieza ha cambiado de estado:\n' +
+        errores.slice(0, 5).join('\n') +
+        (errores.length > 5 ? `\n… y ${errores.length - 5} más` : '')
     )
   }
+
+  if (cambios.length) aplicarCambiosEstado(cambios)
 
   return updateDevolucion(devId, {
     estado: 'efectuada',
     fecha_efectuada: now(),
     _validado: true,
-    _piezas_cambiadas: cambiados.length,
+    _piezas_cambiadas: cambios.length,
   })
+}
+
+/**
+ * Las piezas «A devolver» solo pasan a «Devuelto» si su bulto ya se envió
+ * (devolución efectuada o cerrada). Si el envío no llegó a completarse,
+ * se deshace el cambio prematuro.
+ */
+export function sincronizarEstadoConBultos() {
+  const devs = loadAll()
+  const enviados = new Set()
+  for (const d of devs) {
+    if (d.estado !== 'efectuada' && d.estado !== 'cerrada') continue
+    for (const b of d.bultos || []) {
+      for (const it of b.items || []) {
+        if (it.recambio_id) enviados.add(String(it.recambio_id))
+      }
+    }
+  }
+
+  const cambios = []
+  for (const r of listRecambios()) {
+    const id = String(r.id)
+    if (enviados.has(id)) {
+      if (r.estado === 'a_devolver') {
+        cambios.push({ id: r.id, estado: 'devuelto', origen: 'bultos-enviados' })
+      }
+      continue
+    }
+    if (r.estado !== 'devuelto') continue
+    const hist = Array.isArray(r.historial_estados) ? r.historial_estados : []
+    const last = [...hist].reverse().find((h) => h.estado === 'devuelto')
+    const origen = String(last?.origen || '')
+    if (!origen.startsWith('devolucion:')) continue
+    const dev = devs.find((d) => d.id === origen.slice('devolucion:'.length))
+    if (dev && dev.estado === 'borrador') {
+      cambios.push({ id: r.id, estado: 'a_devolver', origen: 'bultos-no-enviados' })
+    }
+  }
+
+  if (!cambios.length) return { changed: 0 }
+  aplicarCambiosEstado(cambios)
+  return { changed: cambios.length }
 }
 
 export function setItemPagado(devId, recambioId, pagado = true) {

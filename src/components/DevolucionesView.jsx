@@ -19,6 +19,7 @@ import {
   DEV_ESTADO_LABEL,
   idsRecambiosEnDevolucionesActivas,
   applyRemoteDevoluciones,
+  sincronizarEstadoConBultos,
 } from '../utils/devoluciones'
 import {
   isSupabaseConfigured,
@@ -73,6 +74,7 @@ export default function DevolucionesView({ onChange }) {
     try {
       const remote = await cloudListDevoluciones()
       const res = applyRemoteDevoluciones(remote)
+      sincronizarEstadoConBultos()
       setMsg(`Nube: ${res.remote} remotas · total local ${res.total}.`)
       refresh()
     } catch (e) {
@@ -97,10 +99,11 @@ export default function DevolucionesView({ onChange }) {
       try {
         const remote = await cloudListDevoluciones()
         if (cancelled) return
-        if (remote.length) {
-          applyRemoteDevoluciones(remote)
+        if (remote.length) applyRemoteDevoluciones(remote)
+        sincronizarEstadoConBultos()
+        if (!cancelled) {
           setTick((t) => t + 1)
-          setMsg(`Sincronizado desde nube: ${remote.length} devolución(es).`)
+          if (remote.length) setMsg(`Sincronizado desde nube: ${remote.length} devolución(es).`)
         }
       } catch (e) {
         if (!cancelled) console.warn('[devoluciones pull]', e)
@@ -142,7 +145,7 @@ export default function DevolucionesView({ onChange }) {
     const st = statsDevolucion(selected)
     if (
       !window.confirm(
-        `¿Marcar devolución como EFECTUADA?\n${st.bultos} bulto(s), ${st.piezas} pieza(s), ${money(st.valor)}.\nLas piezas pasarán a estado Devuelto.`
+        `¿Enviar los bultos?\n${st.bultos} bulto(s), ${st.piezas} pieza(s), ${money(st.valor)}.\nHasta ahora siguen en «A devolver». Al enviarlas pasarán a «Devuelto».`
       )
     ) {
       return
@@ -150,7 +153,7 @@ export default function DevolucionesView({ onChange }) {
     setError('')
     try {
       efectuarDevolucion(selected.id)
-      setMsg('Devolución efectuada. Cuando llegue el ingreso, marca cada pieza como pagada.')
+      setMsg('Bultos enviados. Las piezas en «A devolver» han pasado a «Devuelto». Cuando llegue el ingreso, márcalas como pagadas.')
       refresh()
       pushCloud()
     } catch (e) {
@@ -180,8 +183,8 @@ export default function DevolucionesView({ onChange }) {
         <div>
           <h3 className="dev-title">Devoluciones a BSH</h3>
           <p className="dev-sub">
-            Agrupa piezas “A devolver” en bultos (1/N), marca la devolución efectuada y controla el
-            pago de cada recambio. Se sincroniza con Supabase.
+            Agrupa piezas “A devolver” en bultos (1/N). Siguen en «A devolver» hasta que envías
+            los bultos; entonces pasan a «Devuelto».
           </p>
         </div>
         <div className="dev-toolbar-actions">
@@ -398,7 +401,7 @@ function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete
                 + Bulto
               </button>
               <button type="button" className="btn-sm primary" onClick={onEfectuar}>
-                Marcar efectuada
+                Enviar bultos
               </button>
               <button type="button" className="btn-sm btn-danger" onClick={onDelete}>
                 Eliminar
