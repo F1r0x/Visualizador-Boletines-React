@@ -21,6 +21,7 @@ canvas {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.container,
 .rec-wrap,
 .dev-wrap,
 .prep-wrap,
