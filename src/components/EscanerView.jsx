@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { listRecambios, aplicarCambiosEstado, setEstadoRecambio, labelEstado } from '../utils/recambios'
+import { listRecambios, aplicarCambiosEstado, setEstadoRecambio, labelEstado, etiquetaUnidad } from '../utils/recambios'
 import { idsRecambiosEnDevolucionesActivas, buscarEnBultos, meterPiezaEnBulto, listDevoluciones, labelBulto } from '../utils/devoluciones'
 import { unidades, validarCodigo } from '../utils/escaner'
 
@@ -33,7 +33,9 @@ function mismoAviso(a, b) {
 function textoBoletin(pieza) {
   const n = pieza?.aviso || pieza?.utilizado_en_aviso || ''
   const boletin = n ? `Boletín ${n}` : 'Sin boletín en la factura'
-  return `${boletin} · ${labelEstado(pieza?.estado)}${pieza?.factura ? ` · factura ${pieza.factura}` : ''}`
+  const unidad = etiquetaUnidad(pieza)
+  const piezaTxt = unidad ? ` · pieza ${unidad}` : ''
+  return `${boletin}${piezaTxt} · ${labelEstado(pieza?.estado)}${pieza?.factura ? ` · factura ${pieza.factura}` : ''}`
 }
 
 function ordenPieza(estado) {
@@ -269,14 +271,18 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
         return
       }
 
-      const opciones = delAviso.map((r) => ({
-        id: r.id,
-        material: r.material,
-        aviso: r.aviso || r.utilizado_en_aviso || '',
-        estado: r.estado,
-        factura: r.factura || '',
-        descripcion: r.descripcion || '',
-      }))
+      const opciones = delAviso
+        .slice()
+        .sort((a, b) => (Number(a.unidad) || 1) - (Number(b.unidad) || 1))
+        .map((r) => ({
+          id: r.id,
+          material: r.material,
+          aviso: r.aviso || r.utilizado_en_aviso || '',
+          estado: r.estado,
+          factura: r.factura || '',
+          descripcion: r.descripcion || '',
+          unidad: etiquetaUnidad(r),
+        }))
       const elegida = opciones.length === 1 ? delAviso[0] : null
       setUltimo({
         ok: true,
@@ -294,7 +300,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
 
     const libres = matches
       .filter((r) => !buscarEnBultos(r.id) && ['a_devolver', 'recibido', 'en_furgoneta'].includes(r.estado))
-      .sort((a, b) => ordenPieza(a.estado) - ordenPieza(b.estado))
+      .sort((a, b) => (Number(a.unidad) || 1) - (Number(b.unidad) || 1) || ordenPieza(a.estado) - ordenPieza(b.estado))
     const hit = libres[0]
     if (!hit) {
       const otra = matches[0]
@@ -322,7 +328,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       code,
       titulo: hit.material,
       detalle: hit.descripcion || 'Sin descripción',
-      extra: 'No pasa a Devuelto. Elige el bulto y métela.',
+      extra: `${etiquetaUnidad(hit) ? `Pieza ${etiquetaUnidad(hit)}. ` : ''}${libres.length} pendiente${libres.length === 1 ? '' : 's'} de esta referencia. No pasa a Devuelto. Elige el bulto y métela.`,
       piezaId: hit.id,
       estado: hit.estado,
     })
@@ -492,10 +498,10 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
                       avisoPieza: op.aviso,
                       estado: op.estado,
                       detalle: op.descripcion || u.detalle,
-                      extra: `Boletín ${op.aviso || 'sin número'} · ${labelEstado(op.estado)}${op.factura ? ` · factura ${op.factura}` : ''}`,
+                      extra: `Boletín ${op.aviso || 'sin número'}${op.unidad ? ` · pieza ${op.unidad}` : ''} · ${labelEstado(op.estado)}${op.factura ? ` · factura ${op.factura}` : ''}`,
                     }))}
                   >
-                    Boletín {op.aviso || 'sin número'} · {labelEstado(op.estado)}
+                    Boletín {op.aviso || 'sin número'}{op.unidad ? ` · pieza ${op.unidad}` : ''} · {labelEstado(op.estado)}
                   </button>
                 ))}
               </div>
@@ -573,7 +579,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
               return (
                 <li key={r.id} className={lista ? 'lista' : ''}>
                   <div>
-                    <strong>{r.material}</strong>
+                    <strong>{r.material}{etiquetaUnidad(r) ? ` · ${etiquetaUnidad(r)}` : ''}</strong>
                     <span>{r.descripcion || 'Sin descripción'}</span>
                   </div>
                   <em>{Math.min(n, q)}/{q}</em>
@@ -617,7 +623,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
             {sinEmbalar.map((r) => (
               <li key={r.id}>
                 <div>
-                  <strong>{r.material}</strong>
+                  <strong>{r.material}{etiquetaUnidad(r) ? ` · ${etiquetaUnidad(r)}` : ''}</strong>
                   <span>{r.descripcion || 'Sin bulto'}</span>
                 </div>
                 <em>sin bulto</em>

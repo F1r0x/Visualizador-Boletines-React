@@ -442,7 +442,10 @@ function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete
               {sinBulto.map((r) => (
                 <li key={r.id}>
                   <div className="dev-item-main">
-                    <span className="dev-mat">{r.material || '—'}</span>
+                    <span className="dev-mat">
+                      {r.material || '—'}
+                      {r.unidades_grupo > 1 ? ` · ${r.unidad}/${r.unidades_grupo}` : ''}
+                    </span>
                   </div>
                   <div className="dev-item-meta">{r.descripcion || ''}</div>
                 </li>
@@ -482,7 +485,10 @@ function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete
               {(b.items || []).map((it) => (
                 <li key={it.recambio_id}>
                   <div className="dev-item-main">
-                    <span className="dev-mat">{it.material || '—'}</span>
+                    <span className="dev-mat">
+                      {it.material || '—'}
+                      {it.unidades_grupo > 1 ? ` · ${it.unidad}/${it.unidades_grupo}` : ''}
+                    </span>
                     <span>{money(it.valor_neto)}</span>
                     {!editable && (
                       <span

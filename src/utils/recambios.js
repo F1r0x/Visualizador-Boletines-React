@@ -96,7 +96,134 @@ function saveAll(list) {
   return arr
 }
 
+export function etiquetaUnidad(r) {
+  const n = Math.round(Number(r?.unidades_grupo) || 0)
+  const u = Math.round(Number(r?.unidad) || 0)
+  if (n > 1 && u > 0) return `${u}/${n}`
+  return ''
+}
+
+function partirImporte(valor, n) {
+  if (valor == null || valor === '' || !Number.isFinite(Number(valor))) return Array(n).fill(null)
+  const cents = Math.round(Number(valor) * 100)
+  const base = Math.trunc(cents / n)
+  let rest = cents - base * n
+  return Array.from({ length: n }, () => {
+    const extra = rest > 0 ? 1 : 0
+    rest -= extra
+    return (base + extra) / 100
+  })
+}
+
+function partirRecambio(item) {
+  const n = Math.round(Number(item?.cantidad) || 1)
+  if (n <= 1) return [item]
+  const baseKey = String(item.key || item.id).replace(/\|u\d+$/, '')
+  const neto = partirImporte(item.valor_neto, n)
+  const bruto = partirImporte(item.valor_bruto, n)
+  const dto = partirImporte(item.descuento_importe, n)
+  const pesoTotal = Number(item.peso_kg)
+  return Array.from({ length: n }, (_, i) => {
+    const u = i + 1
+    return {
+      ...item,
+      id: u === 1 ? item.id : `${item.id}-u${u}`,
+      key: `${baseKey}|u${u}`,
+      cantidad: 1,
+      unidad: u,
+      unidades_grupo: n,
+      grupo: baseKey,
+      valor_neto: neto[i],
+      valor_bruto: bruto[i],
+      descuento_importe: dto[i],
+      peso_kg: Number.isFinite(pesoTotal) ? Math.round((pesoTotal / n) * 1000) / 1000 : item.peso_kg,
+    }
+  })
+}
+
+function repartirBultosPartidos(reemplazos) {
+  if (!reemplazos.length) return
+  const KEY_DEV = 'boletines-devoluciones-v1'
+  let list = []
+  try {
+    list = JSON.parse(localStorage.getItem(KEY_DEV) || '[]')
+  } catch {
+    list = []
+  }
+  if (!Array.isArray(list) || !list.length) return
+  const porId = new Map(reemplazos.map((r) => [String(r.desde), r.partes]))
+  let changed = false
+  const next = list.map((d) => {
+    let toca = false
+    const bultos = (d.bultos || []).map((b) => {
+      const items = []
+      for (const it of b.items || []) {
+        const partes = porId.get(String(it.recambio_id))
+        if (!partes) {
+          items.push(it)
+          continue
+        }
+        toca = true
+        const ya = new Set(items.map((x) => String(x.recambio_id)))
+        for (const p of partes) {
+          if (ya.has(String(p.id))) continue
+          items.push({
+            ...it,
+            recambio_id: p.id,
+            cantidad: 1,
+            valor_neto: p.valor_neto,
+            unidad: p.unidad,
+            unidades_grupo: p.unidades_grupo,
+          })
+          ya.add(String(p.id))
+        }
+      }
+      return toca ? { ...b, items } : b
+    })
+    if (!toca) return d
+    changed = true
+    return { ...d, bultos }
+  })
+  if (!changed) return
+  localStorage.setItem(KEY_DEV, JSON.stringify(next))
+  try {
+    window.dispatchEvent(new CustomEvent('boletines-devoluciones-changed'))
+  } catch {
+    /* ignore */
+  }
+}
+
+let expandiendo = false
+
+/** Una línea con cantidad 5 pasa a ser 5 piezas de cantidad 1. */
+export function expandirUnidadesGuardadas() {
+  if (expandiendo) return { partidos: 0 }
+  const list = loadAll()
+  if (!list.some((r) => Math.round(Number(r.cantidad) || 1) > 1)) return { partidos: 0 }
+  expandiendo = true
+  try {
+    const byId = new Map()
+    const reemplazos = []
+    for (const item of list) {
+      const n = Math.round(Number(item.cantidad) || 1)
+      if (n <= 1) {
+        if (!byId.has(item.id)) byId.set(item.id, item)
+        continue
+      }
+      const partes = partirRecambio(item)
+      reemplazos.push({ desde: item.id, partes })
+      for (const p of partes) byId.set(p.id, p)
+    }
+    saveAll([...byId.values()])
+    repartirBultosPartidos(reemplazos)
+    return { partidos: reemplazos.length }
+  } finally {
+    expandiendo = false
+  }
+}
+
 export function listRecambios() {
+  expandirUnidadesGuardadas()
   return loadAll()
 }
 
@@ -137,7 +264,8 @@ export function importFromFacturaPayload(payload) {
   const now = new Date().toISOString()
   for (const lin of lineas) {
     const key = lineaKey(lin, facturaNum)
-    if (byKey.has(key)) {
+    const ya = byKey.has(key) || [...byKey.keys()].some((k) => k.startsWith(`${key}|u`))
+    if (ya) {
       skipped += 1
       continue
     }
@@ -172,9 +300,11 @@ export function importFromFacturaPayload(payload) {
       creado: now,
       actualizado: now,
     }
-    existing.unshift(item)
-    byKey.set(key, item)
-    added += 1
+    for (const parte of partirRecambio(item)) {
+      existing.unshift(parte)
+      byKey.set(parte.key, parte)
+      added += 1
+    }
   }
   saveAll(existing)
   return { added, skipped, total: existing.length, factura: facturaNum }
@@ -243,9 +373,11 @@ export function createRecambioManual(datos = {}) {
   }
 
   const list = loadAll()
-  list.unshift(item)
+  for (const parte of partirRecambio(item)) {
+    list.unshift(parte)
+  }
   saveAll(list)
-  return item
+  return qty > 1 ? list.find((r) => r.id === id) || item : item
 }
 
 export function aplicarCambiosEstado(cambios) {
@@ -527,6 +659,7 @@ export function mergeRecambiosLists(localList, remoteList) {
 export function applyRemoteRecambios(remoteList) {
   const merged = mergeRecambiosLists(listRecambios(), remoteList)
   saveAll(merged)
+  expandirUnidadesGuardadas()
   return {
     total: merged.length,
     remote: Array.isArray(remoteList) ? remoteList.length : 0,

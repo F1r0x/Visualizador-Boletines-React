@@ -611,6 +611,7 @@ export default function RecambiosView({ onChange }) {
                       <p className="rec-desc">{r.descripcion || 'Sin descripción'}</p>
                       <p className="rec-list-meta">
                         {formatMoney(r.valor_neto)} · Fact. {r.factura || '—'}
+                        {r.unidades_grupo > 1 ? ` · pieza ${r.unidad}/${r.unidades_grupo}` : ''}
                         {r.pedido_bsh ? ` · Ped. ${r.pedido_bsh}` : ''}
                       </p>
                     </button>
@@ -652,7 +653,7 @@ export default function RecambiosView({ onChange }) {
 
                 <dl className="rec-dl">
                   <dt>Cantidad</dt>
-                  <dd>{selected.cantidad}</dd>
+                  <dd>{selected.unidades_grupo > 1 ? `${selected.unidad} de ${selected.unidades_grupo}` : selected.cantidad}</dd>
                   <dt>Valor neto</dt>
                   <dd>{formatMoney(selected.valor_neto)}</dd>
                   <dt>Factura</dt>
