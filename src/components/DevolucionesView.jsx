@@ -121,18 +121,13 @@ export default function DevolucionesView({ onChange }) {
   )
   const pendientesPago = useMemo(() => listadoPendientePago(), [tick])
 
-  const aDevolverLibres = useMemo(() => {
-    const ocupados = new Set(idsRecambiosEnDevolucionesActivas())
-    return listRecambios().filter((r) => r.estado === 'a_devolver' && !ocupados.has(r.id))
-  }, [tick])
-
   const onCrear = () => {
     setError('')
     setMsg('')
     try {
-      const d = crearDevolucion()
+      const d = crearDevolucion({ vacia: true })
       setSelectedId(d.id)
-      setMsg(`Devolución creada con ${statsDevolucion(d).piezas} pieza(s). Reparte en bultos.`)
+      setMsg('Devolución creada, sin bultos. Elige + Bulto y escanea las piezas una a una.')
       refresh()
       pushCloud()
     } catch (e) {
@@ -233,14 +228,9 @@ export default function DevolucionesView({ onChange }) {
             type="button"
             className="btn-sm primary"
             onClick={onCrear}
-            disabled={!aDevolverLibres.length}
-            title={
-              aDevolverLibres.length
-                ? `Crear con ${aDevolverLibres.length} pieza(s) libres`
-                : 'No hay piezas “A devolver” libres'
-            }
+            title="Crea la devolución vacía. Las piezas no entran en un bulto hasta que las escanees."
           >
-            Nueva devolución ({aDevolverLibres.length})
+            Nueva devolución
           </button>
         </div>
       </div>
@@ -370,6 +360,13 @@ function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete
   const st = statsDevolucion(dev)
   const total = totalBultos(dev)
   const editable = dev.estado === 'borrador'
+  const enBultos = new Set()
+  for (const b of dev.bultos || []) {
+    for (const it of b.items || []) enBultos.add(String(it.recambio_id))
+  }
+  const sinBulto = editable
+    ? listRecambios().filter((r) => r.estado === 'a_devolver' && !enBultos.has(String(r.id)) && !idsRecambiosEnDevolucionesActivas().includes(r.id))
+    : []
 
   return (
     <>
@@ -433,6 +430,26 @@ function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete
       </div>
 
       <div className="dev-bultos">
+        {editable && !(dev.bultos || []).length && (
+          <p className="dev-sub">Ningún bulto. Pulsa + Bulto, o en Escanear elige + Bulto y pasa las piezas. No hay ninguno creado de antemano.</p>
+        )}
+        {editable && sinBulto.length > 0 && (
+          <div className="dev-bulto">
+            <div className="dev-bulto-head">
+              <strong>Sin bulto · {sinBulto.length}</strong>
+            </div>
+            <ul className="dev-bulto-items">
+              {sinBulto.map((r) => (
+                <li key={r.id}>
+                  <div className="dev-item-main">
+                    <span className="dev-mat">{r.material || '—'}</span>
+                  </div>
+                  <div className="dev-item-meta">{r.descripcion || ''}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {(dev.bultos || []).map((b) => (
           <div key={b.id} className="dev-bulto">
             <div className="dev-bulto-head">

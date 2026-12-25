@@ -168,18 +168,20 @@ export function meterPiezaEnBulto(recambioId, opts = {}) {
 }
 
 export function crearDevolucion(opts = {}) {
-  const all = listRecambios()
-  const ocupados = new Set(idsRecambiosEnDevolucionesActivas())
-  let candidatos = all.filter((r) => r.estado === 'a_devolver' && !ocupados.has(r.id))
-  if (Array.isArray(opts.recambioIds) && opts.recambioIds.length) {
+  const vacia = opts.vacia === true || !opts.recambioIds?.length
+  let items = []
+  if (!vacia) {
+    const all = listRecambios()
+    const ocupados = new Set(idsRecambiosEnDevolucionesActivas())
     const set = new Set(opts.recambioIds)
-    candidatos = candidatos.filter((r) => set.has(r.id))
-  }
-  if (!candidatos.length) {
-    throw new Error('No hay piezas en “A devolver” disponibles para una nueva devolución.')
+    items = all
+      .filter((r) => r.estado === 'a_devolver' && !ocupados.has(r.id) && set.has(r.id))
+      .map(snapshotItem)
+    if (!items.length) {
+      throw new Error('No hay piezas en “A devolver” disponibles para una nueva devolución.')
+    }
   }
 
-  const items = candidatos.map(snapshotItem)
   const dev = {
     id: uid('dev'),
     creado: now(),
@@ -187,15 +189,17 @@ export function crearDevolucion(opts = {}) {
     estado: 'borrador',
     fecha_efectuada: null,
     notas: opts.notas || '',
-    bultos: [
-      {
-        id: uid('bulto'),
-        numero: 1,
-        es_pieza_unica: false,
-        notas: '',
-        items,
-      },
-    ],
+    bultos: vacia
+      ? []
+      : [
+          {
+            id: uid('bulto'),
+            numero: 1,
+            es_pieza_unica: false,
+            notas: '',
+            items,
+          },
+        ],
   }
   const list = loadAll()
   list.unshift(dev)
