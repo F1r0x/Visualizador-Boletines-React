@@ -158,24 +158,75 @@
 }
 
 @media (max-width: 699px) {
+  .rec-wrap,
+  .dev-wrap { min-width: 0; max-width: 100%; }
   .rec-layout,
   .dev-layout { grid-template-columns: 1fr; }
   .rec-sub,
   .dev-sub { display: none; }
 
-  .rec-stats,
-  .rec-toolbar-actions,
-  .dev-toolbar-actions {
-    flex-wrap: nowrap;
-    overflow-x: auto;
+  .rec-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
-    -webkit-overflow-scrolling: touch;
+    overflow: visible;
   }
 
   .rec-stat {
-    flex: 0 0 auto;
-    min-height: 48px;
+    min-width: 0;
+    width: 100%;
+    min-height: 52px;
+    padding: 0.4rem 0.45rem;
   }
+
+  .rec-stat .label {
+    white-space: normal;
+    line-height: 1.15;
+  }
+
+  .rec-stat-money { grid-column: 1 / -1; }
+
+  .rec-toolbar,
+  .dev-toolbar { flex-direction: column; }
+
+  .rec-toolbar-actions,
+  .dev-toolbar-actions {
+    flex-wrap: wrap;
+    overflow: visible;
+    width: 100%;
+  }
+
+  .rec-filters {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+
+  .rec-filters .search-input,
+  .rec-filters .filter-select {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .rec-banner-devolver,
+  .rec-banner-consulta {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rec-facturas li {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .rec-dl {
+    grid-template-columns: minmax(0, 6.6rem) minmax(0, 1fr);
+  }
+
+  .rec-dl dd,
+  .rec-desc,
+  .rec-list-meta { overflow-wrap: anywhere; }
 
   .rec-toolbar-actions .btn-sm,
   .dev-toolbar-actions .btn-sm,

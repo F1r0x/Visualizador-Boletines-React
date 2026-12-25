@@ -212,9 +212,7 @@
     gap: 0.45rem;
   }
 
-  .escaner-vivo .escaner-ayuda {
-    display: none;
-  }
+  .escaner-resumen { flex-wrap: wrap; }
 
   .escaner-stage,
   #escaner-camara {
@@ -245,13 +243,17 @@
     z-index: 5;
   }
 
-  .escaner-acciones {
+  .escaner-acciones,
+  .escaner-par {
     grid-template-columns: 1fr;
   }
 
-  .escaner-acciones .btn {
-    min-height: 56px;
-    font-size: 1.05rem;
+  .escaner-acciones .btn,
+  .escaner-par .btn,
+  .escaner-principal {
+    width: 100%;
+    min-height: 58px;
+    font-size: 1.08rem;
   }
 }
 

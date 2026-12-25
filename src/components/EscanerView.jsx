@@ -243,26 +243,16 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       setUltimo({ ok: false, code, titulo: otra?.material || code, detalle })
       return
     }
-    try {
-      if (hit.estado !== 'a_devolver') {
-        setEstadoRecambio(hit.id, 'a_devolver', { origen: 'escaner' })
-      }
-      const next = [...cajaRef.current, hit.id]
-      cajaRef.current = next
-      setCaja(next)
-      setUltimo({
-        ok: true,
-        code,
-        titulo: hit.material,
-        detalle: hit.descripcion || 'Sin descripción',
-        extra: 'Va a la caja de devolución',
-        piezaId: hit.id,
-      })
-      recargar()
-    } catch (e) {
-      setUltimo({ ok: false, code, titulo: hit.material, detalle: e.message || 'No se ha podido marcar' })
-    }
-  }, [ocupados, recargar])
+    setUltimo({
+      ok: true,
+      code,
+      titulo: hit.material,
+      detalle: hit.descripcion || 'Sin descripción',
+      extra: 'No pasa a Devuelto. Si la metes en la caja, queda en A devolver hasta que envíes los bultos.',
+      piezaId: hit.id,
+      estado: hit.estado,
+    })
+  }, [ocupados])
 
   const arrancarCamara = async () => {
     setCamError('')
@@ -330,6 +320,27 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       recargar()
     } catch (e) {
       setMsg(e.message || 'No se ha podido cambiar el estado.')
+    }
+  }
+
+  const meterEnCaja = () => {
+    if (!ultimo?.piezaId) return
+    const pieza = listRecambios().find((r) => r.id === ultimo.piezaId)
+    if (!pieza) return
+    try {
+      if (pieza.estado !== 'a_devolver') {
+        setEstadoRecambio(pieza.id, 'a_devolver', { origen: 'escaner' })
+      }
+      if (!cajaRef.current.includes(pieza.id)) {
+        const next = [...cajaRef.current, pieza.id]
+        cajaRef.current = next
+        setCaja(next)
+      }
+      setUltimo(null)
+      setMsg('En la caja, como A devolver. Pasa a Devuelto solo cuando envíes los bultos.')
+      recargar()
+    } catch (e) {
+      setMsg(e.message || 'No se ha podido meter en la caja.')
     }
   }
 
@@ -414,6 +425,12 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
               <div className="escaner-acciones">
                 <button type="button" className="btn" onClick={() => decidirAviso('utilizado')}>La he montado</button>
                 <button type="button" className="btn" onClick={() => decidirAviso('a_devolver')}>No la he usado</button>
+              </div>
+            )}
+            {modo === 'devolver' && ultimo.ok && ultimo.piezaId && (
+              <div className="escaner-acciones">
+                <button type="button" className="btn" onClick={meterEnCaja}>A la caja</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setUltimo(null)}>No devolver</button>
               </div>
             )}
           </div>
