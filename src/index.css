@@ -492,6 +492,17 @@ header p { color: var(--muted); margin-top: 0.3rem; font-size: 0.9rem; }
   margin-right: 0.35rem;
   flex: 0 0 auto;
 }
+.vista-toggle-principal .btn-sm {
+  min-height: 40px;
+  font-weight: 600;
+}
+.vista-toggle-avisos .btn-sm {
+  font-weight: 500;
+  color: var(--muted);
+}
+.vista-toggle-avisos .btn-sm.active {
+  color: var(--text);
+}
 .vista-toggle .btn-sm {
   white-space: nowrap;
 }
@@ -558,6 +569,18 @@ header p { color: var(--muted); margin-top: 0.3rem; font-size: 0.9rem; }
 .aviso-ops-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 700px) {
   .aviso-ops-row { grid-template-columns: 1fr; }
+  .vista-toggle-principal,
+  .vista-toggle-avisos {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    margin: 0;
+  }
+  .vista-toggle-principal .btn-sm,
+  .vista-toggle-avisos .btn-sm {
+    min-height: 42px;
+    white-space: normal;
+  }
 }
 .aviso-ops .ops-block {
   background: var(--bg);

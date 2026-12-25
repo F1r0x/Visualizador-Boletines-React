@@ -71,7 +71,7 @@ export default function App() {
   const [historial, setHistorial] = useState([])
   const [showHist, setShowHist] = useState(false)
   const [showCloud, setShowCloud] = useState(false)
-  const [vista, setVista] = useState('lista')
+  const [vista, setVista] = useState('recambios')
   const [scrollToAviso, setScrollToAviso] = useState(null)
   const inputRef = useRef(null)
   const avisosRef = useRef([])
@@ -412,13 +412,22 @@ export default function App() {
     )
   }
 
+  const esAvisos = vista === 'lista' || vista === 'calendario' || vista === 'preparaciones'
+  const containerClass = [
+    'container',
+    vista === 'escaner' ? 'vista-escaner' : '',
+    esAvisos ? 'vista-avisos' : 'vista-taller',
+  ].filter(Boolean).join(' ')
+
   return (
-    <div className={vista === 'escaner' ? 'container vista-escaner' : 'container'}>
+    <div className={containerClass}>
       <header>
         <div className="header-top">
           <div>
-            <h1>Boletines de Servicio</h1>
-            <p>Sube el PDF del boletin, n8n lo procesa y gestiona tus avisos</p>
+            <h1>{esAvisos ? 'Boletines de Servicio' : 'Recambios'}</h1>
+            <p>{esAvisos
+              ? 'Sube el PDF del boletin, n8n lo procesa y gestiona tus avisos'
+              : 'Pedidos, piezas, escáner y devoluciones'}</p>
           </div>
           <div className="header-actions-top">
             {themeControl}
@@ -434,6 +443,7 @@ export default function App() {
 
       <OfflineBanner />
 
+      {esAvisos && (
       <div className="controls">
         <div
           className={`drop-zone ${dragOver ? 'dragover' : ''} ${file ? 'has-file' : ''}`}
@@ -491,9 +501,12 @@ export default function App() {
           </div>
         )}
 
-        {status.msg && <div className={`status ${status.type}`}>{status.msg}</div>}
       </div>
+      )}
 
+      {status.msg && <div className={`status ${status.type}`}>{status.msg}</div>}
+
+      {esAvisos && (
       <RemindersBanner
         avisos={avisosCalendario}
         metaTick={metaTick}
@@ -508,15 +521,18 @@ export default function App() {
           setTimeout(() => setScrollToAviso(null), 2000)
         }}
       />
+      )}
 
       <div className="toolbar">
-        <div className="vista-toggle">
-          <button type="button" className={vista === 'lista' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('lista')}>Lista</button>
-          <button type="button" className={vista === 'calendario' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('calendario')}>Calendario</button>
-          <button type="button" className={vista === 'preparaciones' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('preparaciones')}>Preparaciones</button>
+        <div className="vista-toggle vista-toggle-principal">
+          <button type="button" className={vista === 'escaner' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('escaner')}>Escanear</button>
           <button type="button" className={vista === 'recambios' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('recambios')}>Recambios</button>
           <button type="button" className={vista === 'devoluciones' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('devoluciones')}>Devoluciones</button>
-          <button type="button" className={vista === 'escaner' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('escaner')}>Escanear</button>
+        </div>
+        <div className="vista-toggle vista-toggle-avisos">
+          <button type="button" className={vista === 'lista' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('lista')}>Avisos</button>
+          <button type="button" className={vista === 'calendario' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('calendario')}>Calendario</button>
+          <button type="button" className={vista === 'preparaciones' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('preparaciones')}>Preparaciones</button>
         </div>
         {vista === 'lista' && avisos.length > 0 && (
           <>
