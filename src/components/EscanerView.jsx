@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listRecambios, aplicarCambiosEstado, setEstadoRecambio, labelEstado } from '../utils/recambios'
 import { idsRecambiosEnDevolucionesActivas, buscarEnBultos, meterPiezaEnBulto, listDevoluciones, labelBulto } from '../utils/devoluciones'
 import { unidades, validarCodigo } from '../utils/escaner'
-import { getMeta } from '../utils/localMeta'
-import { toYMD } from '../utils/calendario'
 
 const MODOS = [
   { id: 'recibir', label: 'Recibir' },
@@ -22,6 +20,21 @@ const FORMATOS = [
   'ITF',
   'CODABAR',
 ]
+
+function mismoAviso(a, b) {
+  const x = String(a || '').trim()
+  const y = String(b || '').trim()
+  if (!x || !y) return false
+  if (x === y) return true
+  if (/^\d+$/.test(x) && /^\d+$/.test(y)) return String(Number(x)) === String(Number(y))
+  return false
+}
+
+function textoBoletin(pieza) {
+  const n = pieza?.aviso || pieza?.utilizado_en_aviso || ''
+  const boletin = n ? `Boletín ${n}` : 'Sin boletín en la factura'
+  return `${boletin} · ${labelEstado(pieza?.estado)}${pieza?.factura ? ` · factura ${pieza.factura}` : ''}`
+}
 
 function ordenPieza(estado) {
   if (estado === 'en_furgoneta') return 0
@@ -141,20 +154,22 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       .sort((a, b) => String(a.pos ?? '').localeCompare(String(b.pos ?? ''), 'es', { numeric: true }))
   }, [todas, factura])
 
-  const avisosHoy = useMemo(() => {
-    const hoy = toYMD(new Date())
-    return (avisos || []).filter((a) => (getMeta(a).citaFecha || '') === hoy)
-  }, [avisos])
-
-  useEffect(() => {
-    if (avisoSel) return
-    if (avisosHoy.length === 1) setAvisoSel(String(avisosHoy[0].aviso ?? avisosHoy[0].orden ?? ''))
-  }, [avisosHoy, avisoSel])
+  const numerosAviso = useMemo(() => {
+    const set = new Set()
+    for (const a of avisos || []) {
+      const n = String(a.aviso ?? '').trim()
+      if (n) set.add(n)
+    }
+    for (const r of todas) {
+      const n = String(r.aviso || '').trim()
+      if (n) set.add(n)
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
+  }, [avisos, todas])
 
   const elegirAviso = (pieza) => {
     if (avisoRef.current) return avisoRef.current
     if (pieza?.aviso) return String(pieza.aviso)
-    if (avisosHoy.length === 1) return String(avisosHoy[0].aviso ?? avisosHoy[0].orden ?? '')
     return ''
   }
 
@@ -218,29 +233,61 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
     }
 
     if (modoActual === 'aviso') {
-      const hit = matches
-        .filter((r) => r.estado === 'en_furgoneta' || r.estado === 'recibido' || r.estado === 'pedido')
-        .sort((a, b) => ordenPieza(a.estado) - ordenPieza(b.estado))[0]
-      if (!hit) {
+      const sel = String(avisoRef.current || '').trim()
+      const accionables = matches.filter((r) => ['en_furgoneta', 'recibido', 'pedido', 'a_devolver'].includes(r.estado))
+      const delAviso = sel
+        ? accionables.filter((r) => mismoAviso(r.aviso, sel) || mismoAviso(r.utilizado_en_aviso, sel))
+        : accionables
+
+      if (sel && !delAviso.length) {
+        const ajenos = [...new Set(matches.map((r) => r.aviso).filter(Boolean))]
+        const detalle = ajenos.length
+          ? `Esta pieza no pertenece al boletín ${sel}. Está asociada al boletín ${ajenos.join(', ')}.`
+          : matches[0]
+            ? `En el boletín ${sel} no hay ninguna unidad que se pueda marcar. Ahora está en «${labelEstado(matches[0].estado)}».`
+            : 'Este código no coincide con ninguna referencia de las facturas.'
+        setUltimo({
+          ok: false,
+          info: Boolean(ajenos.length),
+          code,
+          titulo: matches[0]?.material || code,
+          detalle,
+        })
+        return
+      }
+
+      if (!delAviso.length) {
+        const otra = matches[0]
         setUltimo({
           ok: false,
           code,
-          titulo: matches[0]?.material || code,
-          detalle: matches[0]
-            ? `No se puede usar desde «${labelEstado(matches[0].estado)}».`
+          titulo: otra?.material || code,
+          detalle: otra
+            ? `No se puede marcar desde «${labelEstado(otra.estado)}». ${textoBoletin(otra)}`
             : 'Este código no coincide con ninguna referencia de las facturas.',
         })
         return
       }
+
+      const opciones = delAviso.map((r) => ({
+        id: r.id,
+        material: r.material,
+        aviso: r.aviso || r.utilizado_en_aviso || '',
+        estado: r.estado,
+        factura: r.factura || '',
+        descripcion: r.descripcion || '',
+      }))
+      const elegida = opciones.length === 1 ? delAviso[0] : null
       setUltimo({
         ok: true,
         code,
-        titulo: hit.material,
-        detalle: hit.descripcion || 'Sin descripción',
-        extra: `${labelEstado(hit.estado)} · factura ${hit.factura || '—'}`,
-        piezaId: hit.id,
-        estado: hit.estado,
-        avisoPieza: hit.aviso || hit.utilizado_en_aviso || '',
+        titulo: elegida?.material || delAviso[0].material,
+        detalle: elegida ? (elegida.descripcion || 'Sin descripción') : 'Hay varias piezas con esta referencia. Elige el boletín.',
+        extra: elegida ? textoBoletin(elegida) : `${opciones.length} boletines`,
+        piezaId: elegida?.id || null,
+        estado: elegida?.estado,
+        avisoPieza: elegida?.aviso || elegida?.utilizado_en_aviso || '',
+        opciones: opciones.length > 1 ? opciones : null,
       })
       return
     }
@@ -343,7 +390,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
         patch: estado === 'utilizado' && aviso ? { utilizado_en_aviso: aviso } : {},
       })
       setUltimo(null)
-      setMsg(estado === 'utilizado' ? 'Marcada como montada.' : 'Marcada como a devolver.')
+      setMsg(estado === 'utilizado' ? `Montada en el boletín ${aviso || '—'}.` : 'Marcada como a devolver.')
       recargar()
     } catch (e) {
       setMsg(e.message || 'No se ha podido cambiar el estado.')
@@ -432,6 +479,27 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
             <strong>{ultimo.titulo}</strong>
             <span>{ultimo.detalle}</span>
             {ultimo.extra && <em>{ultimo.extra}</em>}
+            {ultimo.opciones?.length > 1 && (
+              <div className="escaner-opciones">
+                {ultimo.opciones.map((op) => (
+                  <button
+                    key={op.id}
+                    type="button"
+                    className={ultimo.piezaId === op.id ? 'btn-sm active' : 'btn-sm'}
+                    onClick={() => setUltimo((u) => ({
+                      ...u,
+                      piezaId: op.id,
+                      avisoPieza: op.aviso,
+                      estado: op.estado,
+                      detalle: op.descripcion || u.detalle,
+                      extra: `Boletín ${op.aviso || 'sin número'} · ${labelEstado(op.estado)}${op.factura ? ` · factura ${op.factura}` : ''}`,
+                    }))}
+                  >
+                    Boletín {op.aviso || 'sin número'} · {labelEstado(op.estado)}
+                  </button>
+                ))}
+              </div>
+            )}
             {ultimo.code && <code>{ultimo.code}</code>}
             {modo === 'aviso' && ultimo.ok && ultimo.piezaId && (
               <div className="escaner-acciones">
@@ -461,20 +529,25 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       <div className="escaner-trabajo">
       <p className="escaner-ayuda">
         {modo === 'recibir' && 'Cada pitido tiene que ser la referencia entera. Una lectura a medias no cuenta. Al cerrar, solo las líneas completas pasan a Recibido.'}
-        {modo === 'aviso' && 'Escanea la pieza y di si la has montado o si sobra. No cambia de estado hasta que pulses un botón.'}
+        {modo === 'aviso' && 'Escribe el boletín si ya sabes en cuál estás. Si no, al escanear verás el número y, si hay varias piezas iguales, eliges cuál.'}
         {modo === 'devolver' && 'Elige el bulto y escanea. Si la pieza ya está en uno, te dice cuál. No pasa a Devuelto hasta que envíes los bultos.'}
       </p>
 
       {modo === 'aviso' && (
         <label className="escaner-aviso">
-          Aviso de hoy
-          <select value={avisoSel} onChange={(e) => setAvisoSel(e.target.value)}>
-            <option value="">El de la factura</option>
-            {avisosHoy.map((a) => {
-              const id = String(a.aviso ?? a.orden ?? '')
-              return <option key={id} value={id}>{id}{a.cliente?.nombre ? ` · ${a.cliente.nombre}` : ''}</option>
-            })}
-          </select>
+          Boletín en el que estás
+          <input
+            list="escaner-boletines"
+            value={avisoSel}
+            onChange={(e) => setAvisoSel(e.target.value.trim())}
+            placeholder="Número, o déjalo vacío"
+            inputMode="numeric"
+            autoComplete="off"
+          />
+          <datalist id="escaner-boletines">
+            {numerosAviso.map((n) => <option key={n} value={n} />)}
+          </datalist>
+          <span>{avisoSel ? `Solo marca piezas del boletín ${avisoSel}.` : 'Sin boletín fijo. Si hay varias, eliges cuál.'}</span>
         </label>
       )}
 

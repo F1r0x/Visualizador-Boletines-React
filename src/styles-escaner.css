@@ -75,7 +75,8 @@
 }
 
 .escaner-manual input,
-.escaner-aviso select {
+.escaner-aviso select,
+.escaner-aviso input {
   width: 100%;
   min-height: 44px;
   border-radius: 10px;
@@ -112,6 +113,20 @@
 .escaner-ultimo code {
   font-size: 0.8rem;
   opacity: 0.8;
+}
+
+.escaner-opciones {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.escaner-opciones .btn-sm {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .escaner-acciones {
