@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listRecambios, aplicarCambiosEstado, setEstadoRecambio, labelEstado } from '../utils/recambios'
 import { idsRecambiosEnDevolucionesActivas, añadirPiezasABorrador } from '../utils/devoluciones'
-import { piezasDelCodigo, unidades } from '../utils/escaner'
+import { unidades, validarCodigo } from '../utils/escaner'
 import { getMeta } from '../utils/localMeta'
 import { toYMD } from '../utils/calendario'
 
@@ -149,7 +149,17 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
     try { navigator.vibrate?.(40) } catch { /* ignore */ }
 
     const lista = listRecambios()
-    const matches = piezasDelCodigo(code, lista)
+    const validacion = validarCodigo(code, lista)
+    if (!validacion.aceptado) {
+      setUltimo({
+        ok: false,
+        code: validacion.codigo || code,
+        titulo: 'Código rechazado',
+        detalle: validacion.motivo,
+      })
+      return
+    }
+    const matches = validacion.piezas
     const modoActual = modoRef.current
     setMsg('')
 
@@ -159,7 +169,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
         .filter((r) => r.estado === 'pedido')
         .filter((r) => !fac || String(r.factura || '') === String(fac))
       const hit = pendientes.find((r) => {
-        if (!coincide(code, r)) return false
+        if (!matches.some((m) => m.id === r.id)) return false
         return (conteoRef.current[r.id] || 0) < unidades(r)
       })
       if (!hit) {
@@ -360,7 +370,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       </div>
 
       <p className="escaner-ayuda">
-        {modo === 'recibir' && 'Comprueba la factura. Cada pitido cuenta una unidad. Al cerrar, solo las líneas completas pasan a Recibido.'}
+        {modo === 'recibir' && 'Cada pitido tiene que ser la referencia entera. Una lectura a medias no cuenta. Al cerrar, solo las líneas completas pasan a Recibido.'}
         {modo === 'aviso' && 'Escanea la pieza y di si la has montado o si sobra. No cambia de estado hasta que pulses un botón.'}
         {modo === 'devolver' && 'Solo entra lo que no se ha usado. El estado pasa a Devuelto cuando envíes los bultos, no ahora.'}
       </p>
@@ -502,8 +512,4 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       )}
     </div>
   )
-}
-
-function coincide(code, recambio) {
-  return piezasDelCodigo(code, [recambio]).length > 0
 }
