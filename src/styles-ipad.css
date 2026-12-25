@@ -63,8 +63,8 @@ html {
   }
 }
 
-/* Común a iPad (mini vertical → Pro 12.9 horizontal). */
-@media (min-width: 700px) and (max-width: 1400px) {
+/* Común a iPad táctil (mini vertical → Pro 12.9 horizontal). No aplica al ratón de un PC. */
+@media (min-width: 700px) and (max-width: 1400px) and (pointer: coarse) {
   .container {
     max-width: 1280px;
   }
@@ -118,7 +118,7 @@ html {
 }
 
 /* Vertical: dos columnas legibles y la barra no se come la pantalla. */
-@media (min-width: 700px) and (max-width: 1080px) and (orientation: portrait) {
+@media (min-width: 700px) and (max-width: 1080px) and (orientation: portrait) and (pointer: coarse) {
   .toolbar {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -178,7 +178,7 @@ html {
 }
 
 /* Horizontal: más lista a la izquierda y el detalle aprovecha el ancho. */
-@media (min-width: 1000px) and (max-width: 1400px) and (orientation: landscape) and (max-height: 1100px) {
+@media (min-width: 1000px) and (max-width: 1400px) and (orientation: landscape) and (max-height: 1100px) and (pointer: coarse) {
   .toolbar {
     position: sticky;
     top: env(safe-area-inset-top);
@@ -228,5 +228,21 @@ html {
   .rec-stats {
     display: flex;
     flex-wrap: wrap;
+  }
+}
+
+/* Escritorio (ratón): columna centrada. En pantallas grandes no se estira. */
+@media (pointer: fine) and (min-width: 1100px) {
+  .container {
+    width: min(1060px, calc(100% - 3rem));
+    max-width: 1060px;
+    margin-inline: auto;
+  }
+}
+
+@media (pointer: fine) and (min-width: 1600px) {
+  body {
+    padding-left: max(3rem, env(safe-area-inset-left));
+    padding-right: max(3rem, env(safe-area-inset-right));
   }
 }
