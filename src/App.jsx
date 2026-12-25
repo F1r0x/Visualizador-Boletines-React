@@ -8,6 +8,7 @@ import OfflineBanner from './components/OfflineBanner'
 import PreparacionesView from './components/PreparacionesView'
 import RecambiosView from './components/RecambiosView'
 import DevolucionesView from './components/DevolucionesView'
+import EscanerView from './components/EscanerView'
 import { useAuth } from './hooks/useAuth'
 import { useTheme } from './hooks/useTheme'
 import { normalizarRespuestaN8n, val } from './utils/parseAvisos'
@@ -515,6 +516,7 @@ export default function App() {
           <button type="button" className={vista === 'preparaciones' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('preparaciones')}>Preparaciones</button>
           <button type="button" className={vista === 'recambios' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('recambios')}>Recambios</button>
           <button type="button" className={vista === 'devoluciones' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('devoluciones')}>Devoluciones</button>
+          <button type="button" className={vista === 'escaner' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('escaner')}>Escanear</button>
         </div>
         {vista === 'lista' && avisos.length > 0 && (
           <>
@@ -601,7 +603,14 @@ export default function App() {
       )}
 
       {vista === 'recambios' && <RecambiosView onChange={() => setMetaTick((t) => t + 1)} />}
-      {vista === 'devoluciones' && <DevolucionesView onChange={() => setMetaTick((t) => t + 1)} />} 
+      {vista === 'devoluciones' && <DevolucionesView onChange={() => setMetaTick((t) => t + 1)} />}
+      {vista === 'escaner' && (
+        <EscanerView
+          avisos={avisos}
+          onChange={() => setMetaTick((t) => t + 1)}
+          onIrDevoluciones={() => setVista('devoluciones')}
+        />
+      )} 
     </div>
   )
 }

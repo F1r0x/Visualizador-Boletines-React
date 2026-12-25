@@ -129,6 +129,46 @@ export function crearDevolucion(opts = {}) {
   return dev
 }
 
+/** Mete piezas ya en «a devolver» en el borrador abierto, o crea uno. */
+export function añadirPiezasABorrador(recambioIds) {
+  const wanted = [...new Set((recambioIds || []).map((id) => String(id)))]
+  const ocupados = new Set(idsRecambiosEnDevolucionesActivas().map(String))
+  const recs = wanted
+    .filter((id) => !ocupados.has(id))
+    .map((id) => getRecambio(id))
+    .filter((r) => r && r.estado === 'a_devolver')
+  if (!recs.length) {
+    throw new Error('No hay piezas libres en «A devolver» para meter en el bulto.')
+  }
+  const borrador = loadAll().find((d) => d.estado === 'borrador')
+  if (!borrador) {
+    return crearDevolucion({ recambioIds: recs.map((r) => r.id), notas: 'Creada al escanear' })
+  }
+  const bultos = (borrador.bultos || []).map((b) => ({ ...b, items: [...(b.items || [])] }))
+  if (!bultos.length) {
+    bultos.push({
+      id: uid('bulto'),
+      numero: 1,
+      es_pieza_unica: false,
+      notas: '',
+      items: [],
+    })
+  }
+  const ya = new Set()
+  for (const b of bultos) {
+    for (const it of b.items || []) ya.add(String(it.recambio_id))
+  }
+  let added = 0
+  for (const r of recs) {
+    if (ya.has(String(r.id))) continue
+    bultos[0].items.push(snapshotItem(r))
+    ya.add(String(r.id))
+    added += 1
+  }
+  if (!added) throw new Error('Esas piezas ya están en el bulto.')
+  return updateDevolucion(borrador.id, { bultos })
+}
+
 export function updateDevolucion(id, patch) {
   const list = loadAll()
   const i = list.findIndex((d) => d.id === id)
