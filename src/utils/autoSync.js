@@ -142,48 +142,65 @@ export async function hydrateFromDatabase() {
   if (!isSupabaseConfigured || !isOnline()) return { ok: false }
   const result = { ok: true, avisos: null, batchNombre: '', recambios: 0, devoluciones: 0 }
 
-  try {
-    const batches = await cloudListBatches()
-    if (batches[0]?.id) {
-      result.avisos = await cloudLoadBatch(batches[0].id)
-      result.batchNombre = batches[0].nombre || ''
+  const avisosPromise = (async () => {
+    try {
+      const batches = await cloudListBatches()
+      if (batches[0]?.id) {
+        result.avisos = await cloudLoadBatch(batches[0].id)
+        result.batchNombre = batches[0].nombre || ''
+      }
+    } catch (err) {
+      console.warn('[hydrate avisos]', err?.message || err)
+      result.avisosError = err?.message || String(err)
     }
-  } catch (err) {
-    console.warn('[hydrate avisos]', err?.message || err)
-    result.avisosError = err?.message || String(err)
-  }
+  })()
 
-  try {
-    const remote = await cloudListRecambios()
-    if (remote.length) applyRemoteRecambios(remote)
-    const local = listRecambios()
-    if (local.length) await cloudUpsertRecambiosBatch(local)
-    result.recambios = local.length
-  } catch (err) {
-    console.warn('[hydrate recambios]', err?.message || err)
-    result.recambiosError = err?.message || String(err)
-  }
+  const recambiosPromise = (async () => {
+    try {
+      const remote = await cloudListRecambios()
+      if (remote.length) applyRemoteRecambios(remote)
+      result.recambios = listRecambios().length
+    } catch (err) {
+      console.warn('[hydrate recambios]', err?.message || err)
+      result.recambiosError = err?.message || String(err)
+    }
+  })()
 
-  try {
-    const remote = await cloudListDevoluciones()
-    if (remote.length) applyRemoteDevoluciones(remote)
-    const local = listDevoluciones()
-    if (local.length) await cloudUpsertDevolucionesBatch(local)
-    result.devoluciones = local.length
-  } catch (err) {
-    console.warn('[hydrate devoluciones]', err?.message || err)
-    result.devolucionesError = err?.message || String(err)
-  }
+  const devolucionesPromise = (async () => {
+    try {
+      const remote = await cloudListDevoluciones()
+      if (remote.length) applyRemoteDevoluciones(remote)
+      result.devoluciones = listDevoluciones().length
+    } catch (err) {
+      console.warn('[hydrate devoluciones]', err?.message || err)
+      result.devolucionesError = err?.message || String(err)
+    }
+  })()
+
+  await Promise.all([recambiosPromise, devolucionesPromise, avisosPromise])
 
   try {
     const synced = sincronizarEstadoConBultos()
-    if (synced.changed) {
-      await cloudUpsertRecambiosBatch(listRecambios())
-      result.estadosAlineados = synced.changed
-    }
+    if (synced.changed) result.estadosAlineados = synced.changed
   } catch (err) {
     console.warn('[hydrate estados bultos]', err?.message || err)
   }
+
+  // La subida de lo ya guardado no bloquea la primera pantalla.
+  void (async () => {
+    try {
+      const piezas = listRecambios()
+      if (piezas.length) await cloudUpsertRecambiosBatch(piezas)
+    } catch (err) {
+      console.warn('[hydrate subir recambios]', err?.message || err)
+    }
+    try {
+      const devs = listDevoluciones()
+      if (devs.length) await cloudUpsertDevolucionesBatch(devs)
+    } catch (err) {
+      console.warn('[hydrate subir devoluciones]', err?.message || err)
+    }
+  })()
 
   return result
 }

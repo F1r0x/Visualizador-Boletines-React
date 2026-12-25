@@ -1,14 +1,7 @@
-import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
-import AvisoCard from './components/AvisoCard'
-import CalendarioView from './components/CalendarioView'
-import CloudPanel from './components/CloudPanel'
+import { useState, useRef, useCallback, useMemo, useEffect, lazy, Suspense } from 'react'
 import LoginScreen from './components/LoginScreen'
-import RemindersBanner from './components/RemindersBanner'
 import OfflineBanner from './components/OfflineBanner'
-import PreparacionesView from './components/PreparacionesView'
 import RecambiosView from './components/RecambiosView'
-import DevolucionesView from './components/DevolucionesView'
-import EscanerView from './components/EscanerView'
 import { useAuth } from './hooks/useAuth'
 import { useTheme } from './hooks/useTheme'
 import { normalizarRespuestaN8n, val } from './utils/parseAvisos'
@@ -29,6 +22,18 @@ import {
   isOnline,
 } from './utils/offlineCache'
 import { hydrateFromDatabase, startAutoSyncListeners, autoSaveBatch } from './utils/autoSync'
+
+const AvisoCard = lazy(() => import('./components/AvisoCard'))
+const CalendarioView = lazy(() => import('./components/CalendarioView'))
+const CloudPanel = lazy(() => import('./components/CloudPanel'))
+const RemindersBanner = lazy(() => import('./components/RemindersBanner'))
+const PreparacionesView = lazy(() => import('./components/PreparacionesView'))
+const DevolucionesView = lazy(() => import('./components/DevolucionesView'))
+const EscanerView = lazy(() => import('./components/EscanerView'))
+
+function VistaPendiente() {
+  return <p className="hist-empty">Cargando…</p>
+}
 
 const WEBHOOK_URL = 'https://n8n.automatizatutrabajo.com/webhook/boletines'
 
@@ -468,6 +473,7 @@ export default function App() {
         </div>
 
         {showCloud && (
+          <Suspense fallback={<VistaPendiente />}>
           <CloudPanel
             avisos={avisos}
             onLoadAvisos={(lista) => {
@@ -478,6 +484,7 @@ export default function App() {
             }}
             onStatus={setStatus}
           />
+          </Suspense>
         )}
 
         {showHist && (
@@ -507,6 +514,7 @@ export default function App() {
       {status.msg && <div className={`status ${status.type}`}>{status.msg}</div>}
 
       {esAvisos && (
+      <Suspense fallback={null}>
       <RemindersBanner
         avisos={avisosCalendario}
         metaTick={metaTick}
@@ -521,6 +529,7 @@ export default function App() {
           setTimeout(() => setScrollToAviso(null), 2000)
         }}
       />
+      </Suspense>
       )}
 
       <div className="toolbar">
@@ -595,39 +604,53 @@ export default function App() {
         </div>
       )}
 
-      {vista === 'lista' && avisosFiltrados.map((a) => (
-        <AvisoCard
-          key={avisoKey(a) || a.orden}
-          aviso={a}
-          metaTick={metaTick}
-          onMetaChange={() => setMetaTick((t) => t + 1)}
-          onDelete={() => eliminarAviso(a)}
-          scrollTo={scrollToAviso}
-        />
-      ))}
+      {vista === 'lista' && (
+        <Suspense fallback={<VistaPendiente />}>
+          {avisosFiltrados.map((a) => (
+            <AvisoCard
+              key={avisoKey(a) || a.orden}
+              aviso={a}
+              metaTick={metaTick}
+              onMetaChange={() => setMetaTick((t) => t + 1)}
+              onDelete={() => eliminarAviso(a)}
+              scrollTo={scrollToAviso}
+            />
+          ))}
+        </Suspense>
+      )}
 
       {vista === 'calendario' && (
-        <CalendarioView avisos={avisosCalendario} metaTick={metaTick} />
+        <Suspense fallback={<VistaPendiente />}>
+          <CalendarioView avisos={avisosCalendario} metaTick={metaTick} />
+        </Suspense>
       )}
 
       {vista === 'preparaciones' && (
-        <PreparacionesView
-          avisos={avisos}
-          focusId={prepFocusId}
-          onFocusConsumed={() => setPrepFocusId(null)}
-          tick={prepTick}
-          onChange={() => setPrepTick((t) => t + 1)}
-        />
+        <Suspense fallback={<VistaPendiente />}>
+          <PreparacionesView
+            avisos={avisos}
+            focusId={prepFocusId}
+            onFocusConsumed={() => setPrepFocusId(null)}
+            tick={prepTick}
+            onChange={() => setPrepTick((t) => t + 1)}
+          />
+        </Suspense>
       )}
 
       {vista === 'recambios' && <RecambiosView onChange={() => setMetaTick((t) => t + 1)} />}
-      {vista === 'devoluciones' && <DevolucionesView onChange={() => setMetaTick((t) => t + 1)} />}
+      {vista === 'devoluciones' && (
+        <Suspense fallback={<VistaPendiente />}>
+          <DevolucionesView onChange={() => setMetaTick((t) => t + 1)} />
+        </Suspense>
+      )}
       {vista === 'escaner' && (
-        <EscanerView
-          avisos={avisos}
-          onChange={() => setMetaTick((t) => t + 1)}
-          onIrDevoluciones={() => setVista('devoluciones')}
-        />
+        <Suspense fallback={<VistaPendiente />}>
+          <EscanerView
+            avisos={avisos}
+            onChange={() => setMetaTick((t) => t + 1)}
+            onIrDevoluciones={() => setVista('devoluciones')}
+          />
+        </Suspense>
       )} 
     </div>
   )
