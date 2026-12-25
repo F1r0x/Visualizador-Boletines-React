@@ -355,7 +355,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
   const esperadas = lineasPedido.reduce((n, r) => n + unidades(r), 0)
 
   return (
-    <div className="escaner">
+    <div className={camaraOn ? 'escaner escaner-vivo' : 'escaner'}>
       <div className="escaner-modos">
         {MODOS.map((m) => (
           <button
@@ -369,60 +369,63 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
         ))}
       </div>
 
+      <div className="escaner-captura">
+        <div className="escaner-stage">
+          <div id="escaner-camara" />
+          {!camaraOn && (
+            <button type="button" className="btn escaner-abrir" onClick={arrancarCamara}>
+              Abrir cámara
+            </button>
+          )}
+          {camaraOn && (
+            <button type="button" className="btn-sm escaner-cerrar-cam" onClick={pararCamara}>
+              Cerrar cámara
+            </button>
+          )}
+        </div>
+        {camError && <p className="escaner-error">{camError}</p>}
+
+        <form
+          className="escaner-manual"
+          onSubmit={(e) => {
+            e.preventDefault()
+            procesar(manual)
+            setManual('')
+          }}
+        >
+          <input
+            value={manual}
+            onChange={(e) => setManual(e.target.value)}
+            placeholder="O escribe la referencia"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            enterKeyHint="done"
+          />
+          <button type="submit" className="btn-sm">Buscar</button>
+        </form>
+
+        {ultimo && (
+          <div className={ultimo.ok ? 'escaner-ultimo ok' : 'escaner-ultimo mal'}>
+            <strong>{ultimo.titulo}</strong>
+            <span>{ultimo.detalle}</span>
+            {ultimo.extra && <em>{ultimo.extra}</em>}
+            {ultimo.code && <code>{ultimo.code}</code>}
+            {modo === 'aviso' && ultimo.ok && ultimo.piezaId && (
+              <div className="escaner-acciones">
+                <button type="button" className="btn" onClick={() => decidirAviso('utilizado')}>La he montado</button>
+                <button type="button" className="btn" onClick={() => decidirAviso('a_devolver')}>No la he usado</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="escaner-trabajo">
       <p className="escaner-ayuda">
         {modo === 'recibir' && 'Cada pitido tiene que ser la referencia entera. Una lectura a medias no cuenta. Al cerrar, solo las líneas completas pasan a Recibido.'}
         {modo === 'aviso' && 'Escanea la pieza y di si la has montado o si sobra. No cambia de estado hasta que pulses un botón.'}
         {modo === 'devolver' && 'Solo entra lo que no se ha usado. El estado pasa a Devuelto cuando envíes los bultos, no ahora.'}
       </p>
-
-      <div className="escaner-stage">
-        <div id="escaner-camara" />
-        {!camaraOn && (
-          <button type="button" className="btn escaner-abrir" onClick={arrancarCamara}>
-            Abrir cámara
-          </button>
-        )}
-        {camaraOn && (
-          <button type="button" className="btn-sm escaner-cerrar-cam" onClick={pararCamara}>
-            Cerrar cámara
-          </button>
-        )}
-      </div>
-      {camError && <p className="escaner-error">{camError}</p>}
-
-      <form
-        className="escaner-manual"
-        onSubmit={(e) => {
-          e.preventDefault()
-          procesar(manual)
-          setManual('')
-        }}
-      >
-        <input
-          value={manual}
-          onChange={(e) => setManual(e.target.value)}
-          placeholder="O escribe la referencia"
-          autoCapitalize="characters"
-          autoCorrect="off"
-          enterKeyHint="done"
-        />
-        <button type="submit" className="btn-sm">Buscar</button>
-      </form>
-
-      {ultimo && (
-        <div className={ultimo.ok ? 'escaner-ultimo ok' : 'escaner-ultimo mal'}>
-          <strong>{ultimo.titulo}</strong>
-          <span>{ultimo.detalle}</span>
-          {ultimo.extra && <em>{ultimo.extra}</em>}
-          {ultimo.code && <code>{ultimo.code}</code>}
-          {modo === 'aviso' && ultimo.ok && ultimo.piezaId && (
-            <div className="escaner-acciones">
-              <button type="button" className="btn" onClick={() => decidirAviso('utilizado')}>La he montado</button>
-              <button type="button" className="btn" onClick={() => decidirAviso('a_devolver')}>No la he usado</button>
-            </div>
-          )}
-        </div>
-      )}
 
       {modo === 'aviso' && (
         <label className="escaner-aviso">
@@ -510,6 +513,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       {msg.includes('envíes los bultos') && (
         <button type="button" className="btn-sm" onClick={onIrDevoluciones}>Ir a devoluciones</button>
       )}
+      </div>
     </div>
   )
 }

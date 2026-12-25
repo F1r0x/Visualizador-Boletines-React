@@ -7,8 +7,8 @@ import './styles-long-fields.css'
 import './styles-calendario.css'
 import './styles-preparaciones.css'
 import './styles-recambios.css'
-import './styles-escaner.css'
 import './styles-ipad.css'
+import './styles-escaner.css'
 
 // Tema inicial antes del primer paint (evita parpadeo)
 ;(function initTheme() {

@@ -169,3 +169,161 @@
 .escaner-principal:disabled {
   opacity: 0.45;
 }
+
+.escaner-captura,
+.escaner-trabajo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+/* iPhone, vertical. El iPad empieza en 700px y no entra aquí. */
+@media (max-width: 699px) {
+  .vista-escaner header {
+    margin-bottom: 0.35rem;
+  }
+
+  .vista-escaner header p,
+  .vista-escaner .controls,
+  .vista-escaner .reminders-wrap {
+    display: none;
+  }
+
+  .vista-escaner header h1 {
+    font-size: 1.05rem;
+  }
+
+  .vista-escaner .user-email {
+    display: none;
+  }
+
+  .vista-escaner .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    margin: 0 0 0.35rem;
+    padding-bottom: 0.35rem;
+    background: var(--bg);
+  }
+
+  .vista-escaner .vista-toggle {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    margin: 0;
+  }
+
+  .vista-escaner .vista-toggle .btn-sm {
+    min-height: 40px;
+    padding: 0.3rem 0.2rem;
+    font-size: 0.78rem;
+    white-space: normal;
+  }
+
+  .escaner {
+    max-width: none;
+    gap: 0.45rem;
+  }
+
+  .escaner-vivo .escaner-ayuda {
+    display: none;
+  }
+
+  .escaner-stage,
+  #escaner-camara {
+    min-height: 30dvh;
+    max-height: 34dvh;
+  }
+
+  #escaner-camara {
+    overflow: hidden;
+  }
+
+  #escaner-camara video {
+    width: 100% !important;
+    height: 34dvh !important;
+    max-height: 34dvh !important;
+    object-fit: cover !important;
+  }
+
+  .escaner-lista {
+    max-height: 26dvh;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .escaner-principal {
+    position: sticky;
+    bottom: env(safe-area-inset-bottom);
+    z-index: 5;
+  }
+
+  .escaner-acciones {
+    grid-template-columns: 1fr;
+  }
+
+  .escaner-acciones .btn {
+    min-height: 56px;
+    font-size: 1.05rem;
+  }
+}
+
+/* iPhone en horizontal. El iPad en horizontal es más alto y no entra. */
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .vista-escaner header,
+  .vista-escaner .controls,
+  .vista-escaner .reminders-wrap,
+  .escaner-ayuda {
+    display: none;
+  }
+
+  .vista-escaner .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    background: var(--bg);
+  }
+
+  .vista-escaner .vista-toggle {
+    flex-wrap: nowrap;
+  }
+
+  .vista-escaner .vista-toggle .btn-sm {
+    min-height: 36px;
+    padding: 0.25rem 0.35rem;
+    font-size: 0.72rem;
+  }
+
+  .escaner {
+    max-width: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    grid-template-areas:
+      "modos modos"
+      "cam trabajo";
+    align-items: start;
+    gap: 0.45rem;
+  }
+
+  .escaner-modos { grid-area: modos; }
+  .escaner-captura { grid-area: cam; }
+  .escaner-trabajo {
+    grid-area: trabajo;
+    max-height: calc(100dvh - 6.2rem - env(safe-area-inset-top));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .escaner-stage,
+  #escaner-camara,
+  #escaner-camara video {
+    min-height: 0;
+    max-height: calc(100dvh - 8.5rem - env(safe-area-inset-top));
+    height: calc(100dvh - 8.5rem - env(safe-area-inset-top)) !important;
+  }
+
+  .escaner-acciones {
+    grid-template-columns: 1fr 1fr;
+  }
+}

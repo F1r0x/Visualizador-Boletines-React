@@ -413,7 +413,7 @@ export default function App() {
   }
 
   return (
-    <div className="container">
+    <div className={vista === 'escaner' ? 'container vista-escaner' : 'container'}>
       <header>
         <div className="header-top">
           <div>
