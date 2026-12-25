@@ -1,0 +1,133 @@
+{
+  "name": "Filtrar facturas iCloud",
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "Facturas",
+        "postProcessAction": "read",
+        "format": "resolved",
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\"]",
+          "downloadAttachments": true,
+          "forceReconnect": 15
+        }
+      },
+      "id": "a1b2c3d4-imap-0001",
+      "name": "iCloud Facturas",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "credentials": {
+        "imap": {
+          "id": "ICLOUD_IMAP",
+          "name": "iCloud IMAP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.item;\nconst json = item.json || {};\nconst binary = item.binary || {};\n\nconst subject = String(json.subject || json.Subject || '').toLowerCase();\nconst from = String(json.from || json.sender || json.From || '').toLowerCase();\nconst names = Object.entries(binary).map(([key, file]) =>\n  String(file?.fileName || file?.file_name || key).toLowerCase()\n);\nconst hayPdf = names.some((n) => n.endsWith('.pdf') || n.includes('.pdf'));\nconst texto = [subject, from, ...names].join(' ');\n\nconst esAbono = /abono|rectific|nota de cr[eé]dito|gutschrift|credit note/.test(texto);\nconst esFactura = /factura|invoice|rechnung/.test(texto);\nconst esBoletin = /bolet[ií]n|parte de trabajo|service report/.test(texto);\nconst esBsh = /bsh|siemens|balay|neff|bosch/.test(texto);\n\nlet tipo = 'ignorar';\nlet motivo = 'sin PDF de factura o abono';\nif (!hayPdf) {\n  motivo = 'el correo no trae PDF';\n} else if (esBoletin && !esFactura && !esAbono) {\n  motivo = 'parece un boletín, no una factura';\n} else if (esAbono) {\n  tipo = 'abono';\n  motivo = 'factura de abono o rectificativa';\n} else if (esFactura || esBsh) {\n  tipo = 'compra';\n  motivo = 'factura de material';\n}\n\nreturn [{\n  json: {\n    tipo,\n    motivo,\n    subject: json.subject || '',\n    from: json.from || json.sender || '',\n    date: json.date || '',\n    archivos: names,\n  },\n  binary,\n}];"
+      },
+      "id": "a1b2c3d4-code-0002",
+      "name": "Clasificar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.tipo }}",
+                    "rightValue": "compra",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "compra"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.tipo }}",
+                    "rightValue": "abono",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "abono"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "a1b2c3d4-switch-0003",
+      "name": "Compra o abono",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [760, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "t1", "name": "destino", "value": "factura-compra", "type": "string" },
+            { "id": "t2", "name": "accion", "value": "crear piezas en estado Pedido", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-set-0004",
+      "name": "Factura de compra",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1040, 180]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "t3", "name": "destino", "value": "factura-abono", "type": "string" },
+            { "id": "t4", "name": "accion", "value": "marcar pagadas, no crear piezas", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-set-0005",
+      "name": "Factura de abono",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1040, 340]
+    }
+  ],
+  "connections": {
+    "iCloud Facturas": {
+      "main": [[{ "node": "Clasificar", "type": "main", "index": 0 }]]
+    },
+    "Clasificar": {
+      "main": [[{ "node": "Compra o abono", "type": "main", "index": 0 }]]
+    },
+    "Compra o abono": {
+      "main": [
+        [{ "node": "Factura de compra", "type": "main", "index": 0 }],
+        [{ "node": "Factura de abono", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}
