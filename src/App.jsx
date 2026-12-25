@@ -524,10 +524,12 @@ export default function App() {
       )}
 
       <div className="toolbar">
+        <input id="nav-mas" className="nav-mas-input" type="checkbox" />
         <div className="vista-toggle vista-toggle-principal">
           <button type="button" className={vista === 'escaner' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('escaner')}>Escanear</button>
           <button type="button" className={vista === 'recambios' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('recambios')}>Recambios</button>
           <button type="button" className={vista === 'devoluciones' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('devoluciones')}>Devoluciones</button>
+          <label htmlFor="nav-mas" className="btn-sm nav-mas">Más</label>
         </div>
         <div className="vista-toggle vista-toggle-avisos">
           <button type="button" className={vista === 'lista' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('lista')}>Avisos</button>

@@ -579,7 +579,7 @@ export default function RecambiosView({ onChange }) {
           )}
         </div>
       ) : (
-        <div className="rec-layout">
+        <div className={selected ? 'rec-layout has-selection' : 'rec-layout'}>
           <div className="rec-list-panel">
             {filtrados.length === 0 ? (
               <div className="rec-empty">
@@ -621,6 +621,9 @@ export default function RecambiosView({ onChange }) {
           </div>
 
           <div className="rec-detail">
+            <button type="button" className="btn-sm rec-back" onClick={() => setSelectedId(null)}>
+              ← Lista
+            </button>
             {!selected ? (
               <div className="rec-empty">Selecciona una pieza para ver el detalle y cambiar el estado.</div>
             ) : (

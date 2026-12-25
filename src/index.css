@@ -567,19 +567,52 @@ header p { color: var(--muted); margin-top: 0.3rem; font-size: 0.9rem; }
   padding: 0;
 }
 .aviso-ops-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.nav-mas { display: none; }
+.nav-mas-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.rec-back,
+.dev-back { display: none; }
+
 @media (max-width: 700px) {
   .aviso-ops-row { grid-template-columns: 1fr; }
+  .vista-taller header { margin-bottom: 0.35rem; }
+  .vista-taller header p { display: none; }
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    padding: 0.4rem;
+  }
+  .nav-mas {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    cursor: pointer;
+  }
   .vista-toggle-principal,
   .vista-toggle-avisos {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
     margin: 0;
   }
+  .vista-toggle-principal { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .vista-toggle-avisos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vista-taller .vista-toggle-avisos { display: none; }
+  .nav-mas-input:checked ~ .vista-toggle-avisos { display: grid; }
+  .vista-avisos .nav-mas { display: none; }
+  .vista-avisos .vista-toggle-principal { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vista-avisos .vista-toggle-avisos { display: grid; }
   .vista-toggle-principal .btn-sm,
   .vista-toggle-avisos .btn-sm {
-    min-height: 42px;
+    min-height: 44px;
     white-space: normal;
+    font-size: 0.82rem;
   }
 }
 .aviso-ops .ops-block {

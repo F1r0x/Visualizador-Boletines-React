@@ -300,7 +300,7 @@ export default function DevolucionesView({ onChange }) {
           )}
         </div>
       ) : (
-        <div className="dev-layout">
+        <div className={selected ? 'dev-layout has-selection' : 'dev-layout'}>
           <div className="dev-list-panel">
             {devoluciones.length === 0 ? (
               <div className="rec-empty">
@@ -340,6 +340,9 @@ export default function DevolucionesView({ onChange }) {
           </div>
 
           <div className="dev-detail">
+            <button type="button" className="btn-sm dev-back" onClick={() => setSelectedId(null)}>
+              ← Lista
+            </button>
             {!selected ? (
               <div className="rec-empty">Selecciona una devolución o crea una nueva.</div>
             ) : (
