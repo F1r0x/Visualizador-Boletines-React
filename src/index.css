@@ -593,7 +593,16 @@ header p { color: var(--muted); margin-top: 0.3rem; font-size: 0.9rem; }
     align-items: center;
     justify-content: center;
     min-height: 44px;
+    width: 44px;
+    padding: 0;
+    font-size: 1.35rem;
+    line-height: 1;
     cursor: pointer;
+  }
+  .nav-mas-input:checked ~ .vista-toggle-principal .nav-mas {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
   }
   .vista-toggle-principal,
   .vista-toggle-avisos {
@@ -601,7 +610,7 @@ header p { color: var(--muted); margin-top: 0.3rem; font-size: 0.9rem; }
     width: 100%;
     margin: 0;
   }
-  .vista-toggle-principal { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .vista-toggle-principal { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.35fr) 44px; }
   .vista-toggle-avisos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .vista-taller .vista-toggle-avisos { display: none; }
   .nav-mas-input:checked ~ .vista-toggle-avisos { display: grid; }
@@ -611,8 +620,10 @@ header p { color: var(--muted); margin-top: 0.3rem; font-size: 0.9rem; }
   .vista-toggle-principal .btn-sm,
   .vista-toggle-avisos .btn-sm {
     min-height: 44px;
-    white-space: normal;
-    font-size: 0.82rem;
+    min-width: 0;
+    white-space: nowrap;
+    font-size: 0.78rem;
+    padding: 0.3rem 0.25rem;
   }
 }
 .aviso-ops .ops-block {

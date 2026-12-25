@@ -216,8 +216,24 @@
   }
 
   .rec-facturas li {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    align-items: center;
+    text-align: left;
+    gap: 0.55rem;
+  }
+
+  .rec-facturas li span {
+    min-width: 0;
+    text-align: left;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  .rec-facturas li .btn-sm {
+    flex: 0 0 auto;
+    margin-left: 0.15rem;
   }
 
   .rec-dl {
