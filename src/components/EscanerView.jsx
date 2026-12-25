@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listRecambios, aplicarCambiosEstado, setEstadoRecambio, labelEstado } from '../utils/recambios'
-import { idsRecambiosEnDevolucionesActivas, añadirPiezasABorrador } from '../utils/devoluciones'
+import { idsRecambiosEnDevolucionesActivas, buscarEnBultos, meterPiezaEnBulto, listDevoluciones, labelBulto } from '../utils/devoluciones'
 import { unidades, validarCodigo } from '../utils/escaner'
 import { getMeta } from '../utils/localMeta'
 import { toYMD } from '../utils/calendario'
@@ -38,7 +38,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
   const [camError, setCamError] = useState('')
   const [manual, setManual] = useState('')
   const [conteo, setConteo] = useState({})
-  const [caja, setCaja] = useState([])
+  const [bultoSel, setBultoSel] = useState('')
   const [ultimo, setUltimo] = useState(null)
   const [avisoSel, setAvisoSel] = useState('')
   const [tick, setTick] = useState(0)
@@ -48,12 +48,12 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
   const modoRef = useRef(modo)
   const facturaRef = useRef(factura)
   const conteoRef = useRef(conteo)
-  const cajaRef = useRef(caja)
+  const bultoRef = useRef(bultoSel)
   const avisoRef = useRef(avisoSel)
   modoRef.current = modo
   facturaRef.current = factura
   conteoRef.current = conteo
-  cajaRef.current = caja
+  bultoRef.current = bultoSel
   avisoRef.current = avisoSel
 
   const recargar = useCallback(() => {
@@ -106,6 +106,24 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
     void tick
     return new Set(idsRecambiosEnDevolucionesActivas().map(String))
   }, [tick])
+
+  const borrador = useMemo(() => {
+    void tick
+    return listDevoluciones().find((d) => d.estado === 'borrador') || null
+  }, [tick])
+
+  const sinEmbalar = useMemo(() => {
+    return todas.filter((r) => r.estado === 'a_devolver' && !ocupados.has(String(r.id)))
+  }, [todas, ocupados])
+
+  useEffect(() => {
+    const ids = (borrador?.bultos || []).map((b) => b.id)
+    if (!ids.length) {
+      if (bultoSel && bultoSel !== 'nuevo') setBultoSel('nuevo')
+      return
+    }
+    if (!bultoSel || (bultoSel !== 'nuevo' && !ids.includes(bultoSel))) setBultoSel(ids[ids.length - 1])
+  }, [borrador, bultoSel])
 
   const facturasPedido = useMemo(() => {
     const set = new Set()
@@ -228,19 +246,28 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
     }
 
     const libres = matches
-      .filter((r) => !cajaRef.current.includes(r.id) && !ocupados.has(String(r.id)))
+      .filter((r) => !buscarEnBultos(r.id) && ['a_devolver', 'recibido', 'en_furgoneta'].includes(r.estado))
       .sort((a, b) => ordenPieza(a.estado) - ordenPieza(b.estado))
-    const hit = libres.find((r) => ['a_devolver', 'recibido', 'en_furgoneta'].includes(r.estado))
+    const hit = libres[0]
     if (!hit) {
       const otra = matches[0]
+      const ubi = otra ? buscarEnBultos(otra.id) : null
       let detalle = 'Este código no coincide con ninguna referencia de las facturas.'
-      if (otra?.estado === 'utilizado') detalle = 'Esa pieza está montada. No entra en la devolución.'
+      if (ubi) {
+        const enviada = ubi.estado !== 'borrador' ? ' Esa devolución ya se envió.' : ''
+        detalle = `Ya está en el bulto ${ubi.label}.${enviada}`
+      } else if (otra?.estado === 'utilizado') detalle = 'Esa pieza está montada. No entra en la devolución.'
       else if (otra?.estado === 'pedido') detalle = 'Aún figura como Pedido. Recíbela antes de devolverla.'
       else if (otra?.estado === 'devuelto' || otra?.estado === 'pagado') detalle = 'Esa pieza ya está devuelta.'
-      else if (otra && (cajaRef.current.includes(otra.id) || ocupados.has(String(otra.id)))) {
-        detalle = 'Esa unidad ya está en un bulto.'
-      }
-      setUltimo({ ok: false, code, titulo: otra?.material || code, detalle })
+      setUltimo({
+        ok: false,
+        info: Boolean(ubi),
+        code,
+        titulo: otra?.material || code,
+        detalle,
+        piezaId: otra?.id,
+        ubicacion: ubi,
+      })
       return
     }
     setUltimo({
@@ -248,11 +275,11 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       code,
       titulo: hit.material,
       detalle: hit.descripcion || 'Sin descripción',
-      extra: 'No pasa a Devuelto. Si la metes en la caja, queda en A devolver hasta que envíes los bultos.',
+      extra: 'No pasa a Devuelto. Elige el bulto y métela.',
       piezaId: hit.id,
       estado: hit.estado,
     })
-  }, [ocupados])
+  }, [])
 
   const arrancarCamara = async () => {
     setCamError('')
@@ -323,41 +350,26 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
     }
   }
 
-  const meterEnCaja = () => {
-    if (!ultimo?.piezaId) return
-    const pieza = listRecambios().find((r) => r.id === ultimo.piezaId)
-    if (!pieza) return
+  const meterEnBulto = (piezaId) => {
+    const id = piezaId || ultimo?.piezaId
+    if (!id) return
+    const sel = bultoRef.current
+    const existe = (borrador?.bultos || []).some((b) => b.id === sel)
     try {
-      if (pieza.estado !== 'a_devolver') {
-        setEstadoRecambio(pieza.id, 'a_devolver', { origen: 'escaner' })
-      }
-      if (!cajaRef.current.includes(pieza.id)) {
-        const next = [...cajaRef.current, pieza.id]
-        cajaRef.current = next
-        setCaja(next)
-      }
+      const res = meterPiezaEnBulto(id, existe ? { bultoId: sel } : { nuevo: true })
+      if (res.ubicacion?.bultoId) setBultoSel(res.ubicacion.bultoId)
+      const donde = res.ubicacion ? `bulto ${res.ubicacion.label}` : 'el bulto'
       setUltimo(null)
-      setMsg('En la caja, como A devolver. Pasa a Devuelto solo cuando envíes los bultos.')
+      setMsg(
+        res.yaEstaba
+          ? `Ya estaba en el ${donde}. Sigue en A devolver hasta que envíes los bultos.`
+          : res.movido
+            ? `Movida al ${donde}. Sigue en A devolver hasta que envíes los bultos.`
+            : `Metida en el ${donde}. Sigue en A devolver hasta que envíes los bultos.`
+      )
       recargar()
     } catch (e) {
-      setMsg(e.message || 'No se ha podido meter en la caja.')
-    }
-  }
-
-  const guardarCaja = () => {
-    if (!caja.length) {
-      setMsg('La caja está vacía.')
-      return
-    }
-    try {
-      añadirPiezasABorrador(caja)
-      cajaRef.current = []
-      setCaja([])
-      setUltimo(null)
-      setMsg('Piezas metidas en el bulto. En Devoluciones, envía los bultos cuando la caja esté hecha.')
-      recargar()
-    } catch (e) {
-      setMsg(e.message || 'No se ha podido crear el bulto.')
+      setMsg(e.message || 'No se ha podido meter en el bulto.')
     }
   }
 
@@ -416,7 +428,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
         </form>
 
         {ultimo && (
-          <div className={ultimo.ok ? 'escaner-ultimo ok' : 'escaner-ultimo mal'}>
+          <div className={ultimo.info ? 'escaner-ultimo info' : ultimo.ok ? 'escaner-ultimo ok' : 'escaner-ultimo mal'}>
             <strong>{ultimo.titulo}</strong>
             <span>{ultimo.detalle}</span>
             {ultimo.extra && <em>{ultimo.extra}</em>}
@@ -429,8 +441,17 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
             )}
             {modo === 'devolver' && ultimo.ok && ultimo.piezaId && (
               <div className="escaner-acciones">
-                <button type="button" className="btn" onClick={meterEnCaja}>A la caja</button>
+                <button type="button" className="btn" onClick={() => meterEnBulto(ultimo.piezaId)}>
+                  {bultoSel === 'nuevo' || !(borrador?.bultos || []).some((b) => b.id === bultoSel) ? 'Meter en un bulto nuevo' : `Meter en el bulto ${labelBulto((borrador?.bultos || []).find((b) => b.id === bultoSel), (borrador?.bultos || []).length)}`}
+                </button>
                 <button type="button" className="btn btn-secondary" onClick={() => setUltimo(null)}>No devolver</button>
+              </div>
+            )}
+            {modo === 'devolver' && ultimo.info && ultimo.ubicacion?.estado === 'borrador' && ultimo.ubicacion.bultoId !== bultoSel && bultoSel && bultoSel !== 'nuevo' && (
+              <div className="escaner-acciones">
+                <button type="button" className="btn" onClick={() => meterEnBulto(ultimo.piezaId)}>
+                  Mover al bulto {labelBulto((borrador?.bultos || []).find((b) => b.id === bultoSel), (borrador?.bultos || []).length)}
+                </button>
               </div>
             )}
           </div>
@@ -441,7 +462,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       <p className="escaner-ayuda">
         {modo === 'recibir' && 'Cada pitido tiene que ser la referencia entera. Una lectura a medias no cuenta. Al cerrar, solo las líneas completas pasan a Recibido.'}
         {modo === 'aviso' && 'Escanea la pieza y di si la has montado o si sobra. No cambia de estado hasta que pulses un botón.'}
-        {modo === 'devolver' && 'Solo entra lo que no se ha usado. El estado pasa a Devuelto cuando envíes los bultos, no ahora.'}
+        {modo === 'devolver' && 'Elige el bulto y escanea. Si la pieza ya está en uno, te dice cuál. No pasa a Devuelto hasta que envíes los bultos.'}
       </p>
 
       {modo === 'aviso' && (
@@ -495,34 +516,42 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
 
       {modo === 'devolver' && (
         <>
+          <div className="escaner-bultos">
+            {(borrador?.bultos || []).map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                className={bultoSel === b.id ? 'btn-sm active' : 'btn-sm'}
+                onClick={() => setBultoSel(b.id)}
+              >
+                Bulto {labelBulto(b, borrador.bultos.length)} · {(b.items || []).length}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={bultoSel === 'nuevo' || !(borrador?.bultos || []).length ? 'btn-sm active' : 'btn-sm'}
+              onClick={() => setBultoSel('nuevo')}
+            >
+              + Bulto
+            </button>
+          </div>
+          <div className="escaner-resumen">
+            <span>{sinEmbalar.length} sin bulto</span>
+            <span>{(borrador?.bultos || []).reduce((n, b) => n + (b.items || []).length, 0)} ya embaladas</span>
+          </div>
           <ul className="escaner-lista">
-            {caja.length === 0 && <li className="vacio">Aún no has pasado ninguna pieza a la caja.</li>}
-            {caja.map((id) => {
-              const r = todas.find((x) => x.id === id)
-              return (
-                <li key={id}>
-                  <div>
-                    <strong>{r?.material || id}</strong>
-                    <span>{r?.descripcion || ''}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-sm"
-                    onClick={() => {
-                      const next = caja.filter((x) => x !== id)
-                      cajaRef.current = next
-                      setCaja(next)
-                    }}
-                  >
-                    Quitar
-                  </button>
-                </li>
-              )
-            })}
+            {sinEmbalar.length === 0 && <li className="vacio">No queda ninguna pieza en A devolver fuera de un bulto.</li>}
+            {sinEmbalar.map((r) => (
+              <li key={r.id}>
+                <div>
+                  <strong>{r.material}</strong>
+                  <span>{r.descripcion || 'Sin bulto'}</span>
+                </div>
+                <em>sin bulto</em>
+              </li>
+            ))}
           </ul>
-          <button type="button" className="btn escaner-principal" onClick={guardarCaja} disabled={!caja.length}>
-            Meter en el bulto
-          </button>
+          <button type="button" className="btn-sm" onClick={onIrDevoluciones}>Ver bultos en Devoluciones</button>
         </>
       )}
 

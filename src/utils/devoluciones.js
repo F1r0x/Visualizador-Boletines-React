@@ -93,6 +93,80 @@ export function idsRecambiosEnDevolucionesActivas() {
   return [...ids]
 }
 
+/** Dónde está una pieza dentro de una devolución que aún no está cerrada. */
+export function buscarEnBultos(recambioId) {
+  const id = String(recambioId || '')
+  if (!id) return null
+  for (const d of loadAll()) {
+    if (d.estado === 'cerrada') continue
+    const total = (d.bultos || []).length
+    for (const b of d.bultos || []) {
+      if ((b.items || []).some((it) => String(it.recambio_id) === id)) {
+        return {
+          devolucionId: d.id,
+          estado: d.estado,
+          bultoId: b.id,
+          numero: b.numero || 1,
+          total,
+          label: labelBulto(b, total),
+        }
+      }
+    }
+  }
+  return null
+}
+
+/** Mete la pieza en un bulto del borrador. No pasa a Devuelto. */
+export function meterPiezaEnBulto(recambioId, opts = {}) {
+  const rec = getRecambio(recambioId)
+  if (!rec) throw new Error('Pieza no encontrada')
+  if (rec.estado === 'utilizado') throw new Error('Esa pieza está montada. No entra en la devolución.')
+  if (rec.estado === 'pedido') throw new Error('Aún figura como Pedido. Recíbela antes de devolverla.')
+  if (rec.estado === 'devuelto' || rec.estado === 'pagado') {
+    throw new Error('Esa pieza ya está devuelta.')
+  }
+  const previa = buscarEnBultos(rec.id)
+  if (previa && previa.estado !== 'borrador') {
+    throw new Error(`Ya está en el bulto ${previa.label} y esa devolución ya se envió.`)
+  }
+  if (rec.estado !== 'a_devolver') {
+    setEstadoRecambio(rec.id, 'a_devolver', { origen: 'escaner' })
+  }
+
+  let dev = loadAll().find((d) => d.estado === 'borrador')
+  if (!dev) {
+    dev = crearDevolucion({ recambioIds: [rec.id], notas: 'Creada al escanear' })
+    return { dev, ubicacion: buscarEnBultos(rec.id), creado: true }
+  }
+
+  if (opts.nuevo) dev = addBulto(dev.id)
+  const actual = getDevolucion(dev.id)
+  const bultos = actual?.bultos || []
+  let destId = opts.nuevo ? bultos[bultos.length - 1]?.id : opts.bultoId
+  if (!destId || !bultos.some((b) => b.id === destId)) destId = bultos[0]?.id
+  if (!destId) {
+    dev = addBulto(dev.id)
+    destId = getDevolucion(dev.id).bultos.slice(-1)[0].id
+  }
+
+  const ya = buscarEnBultos(rec.id)
+  if (ya?.bultoId === destId) {
+    return { dev: getDevolucion(dev.id), ubicacion: ya, yaEstaba: true }
+  }
+  if (ya?.devolucionId === dev.id) {
+    dev = moveItemToBulto(dev.id, rec.id, destId)
+    return { dev, ubicacion: buscarEnBultos(rec.id), movido: true }
+  }
+
+  const fresco = getRecambio(rec.id)
+  const next = (getDevolucion(dev.id).bultos || []).map((b) => {
+    if (b.id !== destId) return b
+    return { ...b, items: [...(b.items || []), snapshotItem(fresco)] }
+  })
+  dev = updateDevolucion(dev.id, { bultos: next })
+  return { dev, ubicacion: buscarEnBultos(rec.id) }
+}
+
 export function crearDevolucion(opts = {}) {
   const all = listRecambios()
   const ocupados = new Set(idsRecambiosEnDevolucionesActivas())
