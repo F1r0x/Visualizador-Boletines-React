@@ -45,3 +45,11 @@ export async function cloudUpsertAbono(abono) {
   if (error) throw error
   return row
 }
+
+export async function cloudDeleteAbono(numero) {
+  if (!supabase) throw new Error('Supabase no configurado')
+  const n = String(numero || '').trim()
+  if (!n) throw new Error('Falta el número de factura')
+  const { error } = await supabase.from('abonos').delete().eq('numero', n)
+  if (error) throw error
+}

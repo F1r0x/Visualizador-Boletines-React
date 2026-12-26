@@ -27,7 +27,7 @@ import {
   cloudListDevoluciones,
   cloudDeleteDevolucion,
 } from '../utils/devolucionesCloud'
-import { cloudListAbonos } from '../utils/abonosCloud'
+import { cloudListAbonos, cloudDeleteAbono } from '../utils/abonosCloud'
 import VerificarAbonoPdf from './VerificarAbonoPdf'
 
 function money(n) {
@@ -88,6 +88,44 @@ export default function DevolucionesView({ onChange }) {
   const [abonos, setAbonos] = useState(null)
   const [filtroMesAbono, setFiltroMesAbono] = useState('')
   const [abonoAbierto, setAbonoAbierto] = useState(null)
+
+  const onQuitarAbono = async (a) => {
+    const numero = a?.numero
+    if (!numero) return
+    const otros = abonosLista.filter((x) => x.numero !== numero)
+    const sigue = new Set()
+    for (const o of otros) {
+      for (const p of o.piezas || []) {
+        if (p.coincidio && p.recambio_id) sigue.add(String(p.recambio_id))
+      }
+    }
+    const revertir = (a.piezas || [])
+      .filter((p) => p.coincidio && p.recambio_id && !sigue.has(String(p.recambio_id)))
+      .map((p) => String(p.recambio_id))
+    const aviso = revertir.length
+      ? `¿Quitar la factura ${numero}? Se borra del registro y ${revertir.length} pieza(s) que solo ella había cobrado vuelven a pendiente de pago.`
+      : `¿Quitar la factura ${numero} del registro?`
+    if (!window.confirm(aviso)) return
+    setError('')
+    try {
+      if (isSupabaseConfigured) await cloudDeleteAbono(numero)
+      for (const d of listDevoluciones()) {
+        for (const b of d.bultos || []) {
+          for (const it of b.items || []) {
+            if (!it.pagado || !revertir.includes(String(it.recambio_id))) continue
+            setItemPagado(d.id, it.recambio_id, false)
+          }
+        }
+      }
+      if (isSupabaseConfigured && revertir.length) await pushCloud()
+      if (abonoAbierto === numero) setAbonoAbierto(null)
+      setAbonos((rows) => (rows || []).filter((x) => x.numero !== numero))
+      setMsg(`Factura ${numero} eliminada.`)
+      refresh()
+    } catch (e) {
+      setError(e.message || String(e))
+    }
+  }
 
   const refresh = useCallback(() => {
     setTick((t) => t + 1)
@@ -377,23 +415,34 @@ export default function DevolucionesView({ onChange }) {
                     const sin = (a.piezas || []).filter((p) => !p.coincidio).length
                     const abierto = abonoAbierto === a.numero
                     return (
-                      <li key={a.numero}>
+                      <li key={a.numero} className="dev-abono-fila">
                         <button
                           type="button"
                           className={`dev-abono-factura${abierto ? ' abierto' : ''}`}
                           onClick={() => setAbonoAbierto(abierto ? null : a.numero)}
                         >
-                          <span className="dev-abono-num">{a.numero}</span>
-                          <span className="dev-abono-imp">{money(a.importe)}</span>
+                          <span className="dev-abono-num">
+                            {a.numero}
+                            <span className="dev-abono-imp">{money(a.importe)}</span>
+                          </span>
                           <span className="dev-abono-meta">
                             {a.fecha || 'sin fecha'}
                             {' · '}
                             {a.num_piezas || (a.piezas || []).length} pza
                           </span>
-                          <span className="dev-abono-tags">
-                            {cob > 0 && <span className="dev-abono-tag ok">{cob} cobradas</span>}
-                            {sin > 0 && <span className="dev-abono-tag warn">{sin} sin cruce</span>}
-                          </span>
+                          {(cob > 0 || sin > 0) && (
+                            <span className="dev-abono-tags">
+                              {cob > 0 && <span className="dev-abono-tag ok">{cob} cobradas</span>}
+                              {sin > 0 && <span className="dev-abono-tag warn">{sin} sin cruce</span>}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-sm btn-danger"
+                          onClick={() => onQuitarAbono(a)}
+                        >
+                          Quitar
                         </button>
                       </li>
                     )
