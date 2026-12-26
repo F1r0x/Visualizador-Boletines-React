@@ -343,10 +343,10 @@ export default function DevolucionesView({ onChange }) {
           {abonosLista.length > 0 && (
             <>
               <div className="dev-abono-resumen">
-                <span><strong>{abonosLista.length}</strong> facturas</span>
-                <span>Abonado <strong>{money(resumenAbonos.importe)}</strong></span>
-                <span>Cobradas <strong>{resumenAbonos.cobradas}</strong></span>
-                <span>Sin cobrar <strong>{pendientesPago.length}</strong> · {money(resumenAbonos.pendienteImporte)}</span>
+                <span><em>Facturas</em><strong>{abonosLista.length}</strong></span>
+                <span><em>Abonado</em><strong>{money(resumenAbonos.importe)}</strong></span>
+                <span><em>Cobradas</em><strong>{resumenAbonos.cobradas}</strong></span>
+                <span><em>Sin cobrar</em><strong>{pendientesPago.length}</strong><small>{money(resumenAbonos.pendienteImporte)}</small></span>
               </div>
               {resumenAbonos.repetidas.length > 0 && (
                 <div className="rec-error">
@@ -354,7 +354,7 @@ export default function DevolucionesView({ onChange }) {
                   {resumenAbonos.repetidas.map((p) => `${p.material} (${[...p.facturas].join(', ')})`).join(' · ')}
                 </div>
               )}
-              <div className="rec-facturas">
+              <div className="rec-facturas dev-abono-lista">
                 <div className="rec-facturas-head" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <h4 style={{ margin: 0 }}>Facturas de abono</h4>
                   <select
@@ -383,16 +383,16 @@ export default function DevolucionesView({ onChange }) {
                           className={`dev-abono-factura${abierto ? ' abierto' : ''}`}
                           onClick={() => setAbonoAbierto(abierto ? null : a.numero)}
                         >
-                          <span>
-                            {a.numero}
-                            {' · '}
+                          <span className="dev-abono-num">{a.numero}</span>
+                          <span className="dev-abono-imp">{money(a.importe)}</span>
+                          <span className="dev-abono-meta">
                             {a.fecha || 'sin fecha'}
                             {' · '}
                             {a.num_piezas || (a.piezas || []).length} pza
-                            {' · '}
-                            {money(a.importe)}
-                            {cob ? ` · ${cob} cobradas` : ''}
-                            {sin ? ` · ${sin} sin cruce` : ''}
+                          </span>
+                          <span className="dev-abono-tags">
+                            {cob > 0 && <span className="dev-abono-tag ok">{cob} cobradas</span>}
+                            {sin > 0 && <span className="dev-abono-tag warn">{sin} sin cruce</span>}
                           </span>
                         </button>
                       </li>

@@ -235,6 +235,10 @@
     white-space: normal;
   }
 
+  .dev-abono-lista li span {
+    white-space: normal;
+  }
+
   .rec-facturas li .btn-sm {
     flex: 0 0 auto;
     margin-left: 0.15rem;
@@ -535,53 +539,124 @@
 }
 
 .dev-abono-resumen {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0.6rem 0 0.9rem;
+}
+
+.dev-abono-resumen span {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  margin: 0.4rem 0 0.75rem;
-  font-size: 0.88rem;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.dev-abono-resumen em {
+  font-style: normal;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.dev-abono-resumen strong {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+.dev-abono-resumen small {
+  font-size: 0.75rem;
+  color: #fbbf24;
+}
+
+.dev-abono-lista {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.dev-abono-lista ul {
+  gap: 0.45rem;
+}
+
+.dev-abono-lista li {
+  display: block;
+  padding: 0;
 }
 
 .dev-abono-factura {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'num imp'
+    'meta tags';
+  align-items: center;
+  gap: 0.15rem 0.75rem;
   width: 100%;
   margin: 0;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid rgba(56, 189, 248, 0.55);
-  border-left: 3px solid #38bdf8;
-  border-radius: 8px;
-  background: rgba(14, 116, 144, 0.35);
-  color: #f0f9ff;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
   text-align: left;
   font: inherit;
-  font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
   cursor: pointer;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
-.dev-abono-factura span {
-  white-space: normal;
-  color: inherit;
+.dev-abono-num { grid-area: num; font-weight: 700; letter-spacing: -0.02em; }
+.dev-abono-imp { grid-area: imp; font-weight: 700; color: #5eead4; text-align: right; }
+.dev-abono-meta { grid-area: meta; font-size: 0.78rem; color: var(--muted); font-weight: 500; }
+.dev-abono-tags {
+  grid-area: tags;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  min-width: 0;
 }
+
+.dev-abono-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.12rem 0.4rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.dev-abono-tag.ok { background: rgba(20, 184, 166, 0.18); color: #5eead4; }
+.dev-abono-tag.warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+
+.dev-abono-factura span { color: inherit; }
 
 .dev-abono-factura:hover,
 .dev-abono-factura.abierto {
-  background: rgba(14, 165, 233, 0.45);
-  border-color: #7dd3fc;
-  color: #fff;
+  border-color: #38bdf8;
+  background: color-mix(in srgb, #38bdf8 12%, var(--card));
 }
 
-html[data-theme='light'] .dev-abono-factura {
-  background: #e0f2fe;
-  border-color: #0284c7;
-  color: #0c4a6e;
-}
-
+html[data-theme='light'] .dev-abono-imp { color: #0f766e; }
+html[data-theme='light'] .dev-abono-resumen small { color: #b45309; }
+html[data-theme='light'] .dev-abono-tag.ok { background: #ccfbf1; color: #0f766e; }
+html[data-theme='light'] .dev-abono-tag.warn { background: #fef3c7; color: #b45309; }
 html[data-theme='light'] .dev-abono-factura:hover,
 html[data-theme='light'] .dev-abono-factura.abierto {
-  background: #bae6fd;
-  border-color: #0369a1;
-  color: #082f49;
+  border-color: #0284c7;
+  background: #f0f9ff;
+}
+
+@media (max-width: 699px) {
+  .dev-abono-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dev-abono-tags { flex-wrap: wrap; }
 }
 
 .btn-danger {
