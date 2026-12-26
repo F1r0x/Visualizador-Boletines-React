@@ -30,6 +30,7 @@ const RemindersBanner = lazy(() => import('./components/RemindersBanner'))
 const PreparacionesView = lazy(() => import('./components/PreparacionesView'))
 const DevolucionesView = lazy(() => import('./components/DevolucionesView'))
 const EscanerView = lazy(() => import('./components/EscanerView'))
+const ReferenciasView = lazy(() => import('./components/ReferenciasView'))
 
 function VistaPendiente() {
   return <p className="hist-empty">Cargando…</p>
@@ -417,7 +418,7 @@ export default function App() {
     )
   }
 
-  const esAvisos = vista === 'lista' || vista === 'calendario' || vista === 'preparaciones'
+  const esAvisos = vista === 'lista' || vista === 'calendario' || vista === 'preparaciones' || vista === 'referencias'
   const containerClass = [
     'container',
     vista === 'escaner' ? 'vista-escaner' : '',
@@ -544,6 +545,7 @@ export default function App() {
           <button type="button" className={vista === 'lista' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('lista')}>Avisos</button>
           <button type="button" className={vista === 'calendario' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('calendario')}>Calendario</button>
           <button type="button" className={vista === 'preparaciones' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('preparaciones')}>Preparaciones</button>
+          <button type="button" className={vista === 'referencias' ? 'btn-sm active' : 'btn-sm'} onClick={() => setVista('referencias')}>Referencias</button>
         </div>
         {vista === 'lista' && avisos.length > 0 && (
           <>
@@ -650,6 +652,11 @@ export default function App() {
             onChange={() => setMetaTick((t) => t + 1)}
             onIrDevoluciones={() => setVista('devoluciones')}
           />
+        </Suspense>
+      )}
+      {vista === 'referencias' && (
+        <Suspense fallback={<VistaPendiente />}>
+          <ReferenciasView />
         </Suspense>
       )} 
     </div>
