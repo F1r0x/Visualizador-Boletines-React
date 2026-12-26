@@ -421,21 +421,12 @@ export default function DevolucionesView({ onChange }) {
                           className={`dev-abono-factura${abierto ? ' abierto' : ''}`}
                           onClick={() => setAbonoAbierto(abierto ? null : a.numero)}
                         >
-                          <span className="dev-abono-num">
-                            {a.numero}
-                            <span className="dev-abono-imp">{money(a.importe)}</span>
-                          </span>
-                          <span className="dev-abono-meta">
-                            {a.fecha || 'sin fecha'}
-                            {' · '}
-                            {a.num_piezas || (a.piezas || []).length} pza
-                          </span>
-                          {(cob > 0 || sin > 0) && (
-                            <span className="dev-abono-tags">
-                              {cob > 0 && <span className="dev-abono-tag ok">{cob} cobradas</span>}
-                              {sin > 0 && <span className="dev-abono-tag warn">{sin} sin cruce</span>}
-                            </span>
-                          )}
+                          <span className="dev-abono-num">{a.numero}</span>
+                          <span className="dev-abono-meta">{a.fecha || 'sin fecha'}</span>
+                          <span className="dev-abono-imp">{money(a.importe)}</span>
+                          <span className="dev-abono-meta">{a.num_piezas || (a.piezas || []).length} pza</span>
+                          <span className={`dev-abono-tag${cob > 0 ? ' ok' : ''}`}>{cob} cobradas</span>
+                          {sin > 0 && <span className="dev-abono-tag warn">{sin} sin cruce</span>}
                         </button>
                         <button
                           type="button"
