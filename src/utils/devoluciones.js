@@ -13,6 +13,7 @@ import {
   listRecambios,
   getRecambio,
   setEstadoRecambio,
+  puedeCambiarEstado,
   aplicarCambiosEstado,
   labelEstado,
 } from './recambios'
@@ -454,18 +455,24 @@ export function efectuarDevolucion(devId) {
 }
 
 /**
- * Las piezas «A devolver» solo pasan a «Devuelto» si su bulto ya se envió
- * (devolución efectuada o cerrada). Si el envío no llegó a completarse,
- * se deshace el cambio prematuro.
+ * Una pieza dentro de un bulto sin enviar está «A devolver», no en la furgoneta.
+ * Solo pasa a «Devuelto» si ese bulto ya se envió. Si el envío no llegó a
+ * completarse, se deshace el cambio prematuro.
  */
 export function sincronizarEstadoConBultos() {
   const devs = loadAll()
   const enviados = new Set()
+  const enBorrador = new Set()
   for (const d of devs) {
-    if (d.estado !== 'efectuada' && d.estado !== 'cerrada') continue
+    const dest = d.estado === 'efectuada' || d.estado === 'cerrada'
+      ? enviados
+      : d.estado === 'borrador'
+        ? enBorrador
+        : null
+    if (!dest) continue
     for (const b of d.bultos || []) {
       for (const it of b.items || []) {
-        if (it.recambio_id) enviados.add(String(it.recambio_id))
+        if (it.recambio_id) dest.add(String(it.recambio_id))
       }
     }
   }
@@ -476,6 +483,12 @@ export function sincronizarEstadoConBultos() {
     if (enviados.has(id)) {
       if (r.estado === 'a_devolver') {
         cambios.push({ id: r.id, estado: 'devuelto', origen: 'bultos-enviados' })
+      }
+      continue
+    }
+    if (enBorrador.has(id)) {
+      if (r.estado !== 'a_devolver' && puedeCambiarEstado(r.estado, 'a_devolver')) {
+        cambios.push({ id: r.id, estado: 'a_devolver', origen: 'en-bulto' })
       }
       continue
     }
