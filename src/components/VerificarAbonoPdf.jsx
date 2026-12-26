@@ -3,6 +3,7 @@ import { WEBHOOK_RECAMBIOS, normalizarRespuestaFactura } from './RecambiosPdfImp
 import { verificarAbonoConPendientes } from '../utils/verificarAbono'
 import { setItemPagado, listDevoluciones } from '../utils/devoluciones'
 import { isSupabaseConfigured, cloudUpsertDevolucionesBatch } from '../utils/devolucionesCloud'
+import { cloudUpsertAbono } from '../utils/abonosCloud'
 
 function money(n) {
   if (n == null || Number.isNaN(Number(n))) return '—'
@@ -52,7 +53,13 @@ export default function VerificarAbonoPdf({ onApplied }) {
         throw new Error('No se extrajeron líneas del PDF. ¿Es una factura rectificativa BSH?')
       }
       const verif = verificarAbonoConPendientes(payload.lineas)
-      setResult({ ...verif, factura: payload.factura?.numero || null, lineas: payload.lineas })
+      setResult({
+        ...verif,
+        factura: payload.factura?.numero || null,
+        fecha: payload.factura?.fecha || null,
+        importe: payload.factura?.total_neto ?? null,
+        lineas: payload.lineas,
+      })
     } catch (e) {
       setError(e.message || String(e))
     } finally {
@@ -69,6 +76,41 @@ export default function VerificarAbonoPdf({ onApplied }) {
       }
       if (isSupabaseConfigured) {
         await cloudUpsertDevolucionesBatch(listDevoluciones())
+        const piezas = [
+          ...result.matched.map((m) => ({
+            material: m.pendiente.material || m.linea?.material || null,
+            descripcion: m.pendiente.descripcion || m.linea?.descripcion || '',
+            cantidad: Number(m.linea?.cantidad) || Number(m.pendiente.cantidad) || 1,
+            valor_neto: m.valorPdf,
+            aviso: m.pendiente.aviso || m.linea?.aviso || null,
+            factura_compra: m.pendiente.factura || null,
+            recambio_id: m.pendiente.recambio_id || null,
+            coincidio: true,
+          })),
+          ...result.unmatchedInPdf.map((lin) => ({
+            material: lin.material || null,
+            descripcion: lin.descripcion || '',
+            cantidad: Number(lin.cantidad) || 1,
+            valor_neto: Math.abs(Number(lin.valor_neto) || 0),
+            aviso: lin.aviso || null,
+            factura_compra: null,
+            recambio_id: null,
+            coincidio: false,
+          })),
+        ]
+        const numPiezas = piezas.reduce((n, p) => n + (Number(p.cantidad) || 1), 0)
+        const importe = result.importe != null
+          ? Math.abs(Number(result.importe) || 0)
+          : piezas.reduce((n, p) => n + (Number(p.valor_neto) || 0), 0)
+        await cloudUpsertAbono({
+          numero: result.factura || `manual-${Date.now()}`,
+          fecha: result.fecha || null,
+          importe,
+          num_piezas: numPiezas,
+          pagadas: result.matched.length,
+          piezas,
+          origen: 'manual',
+        })
       }
       setResult(null)
       setPdfFile(null)

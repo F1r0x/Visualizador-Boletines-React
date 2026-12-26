@@ -27,6 +27,7 @@ import {
   cloudListDevoluciones,
   cloudDeleteDevolucion,
 } from '../utils/devolucionesCloud'
+import { cloudListAbonos } from '../utils/abonosCloud'
 import VerificarAbonoPdf from './VerificarAbonoPdf'
 
 function money(n) {
@@ -49,6 +50,7 @@ export default function DevolucionesView({ onChange }) {
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [tab, setTab] = useState('lista')
+  const [abonos, setAbonos] = useState(null)
 
   const refresh = useCallback(() => {
     setTick((t) => t + 1)
@@ -81,6 +83,15 @@ export default function DevolucionesView({ onChange }) {
       setError(`Error nube: ${e.message || e}`)
     }
   }, [refresh])
+
+  useEffect(() => {
+    if (tab !== 'abonos' || !isSupabaseConfigured) return
+    let cancelled = false
+    cloudListAbonos()
+      .then((rows) => { if (!cancelled) setAbonos(rows) })
+      .catch((e) => { if (!cancelled) setError(e.message || String(e)) })
+    return () => { cancelled = true }
+  }, [tab, tick])
 
   useEffect(() => {
     const onEv = () => setTick((t) => t + 1)
@@ -206,6 +217,13 @@ export default function DevolucionesView({ onChange }) {
           </button>
           <button
             type="button"
+            className={`btn-sm${tab === 'abonos' ? ' primary' : ''}`}
+            onClick={() => setTab('abonos')}
+          >
+            Abonos{abonos ? ` (${abonos.length})` : ''}
+          </button>
+          <button
+            type="button"
             className="btn-sm"
             disabled={!isSupabaseConfigured}
             onClick={pullCloud}
@@ -238,7 +256,48 @@ export default function DevolucionesView({ onChange }) {
       {error && <div className="rec-error">{error}</div>}
       {msg && <div className="rec-import-msg">{msg}</div>}
 
-      {tab === 'verificar' ? (
+      {tab === 'abonos' ? (
+        <div className="dev-bultos">
+          <p className="dev-sub">
+            Facturas de abono ya procesadas. Cada una guarda el número, las cantidades y las piezas.
+          </p>
+          {!isSupabaseConfigured && <div className="rec-empty">Supabase no configurado.</div>}
+          {isSupabaseConfigured && abonos && abonos.length === 0 && (
+            <div className="rec-empty">Todavía no hay ningún abono registrado.</div>
+          )}
+          {(abonos || []).map((a) => (
+            <div key={a.numero} className="dev-bulto">
+              <div className="dev-bulto-head">
+                <strong>Abono {a.numero}</strong>
+                <span>
+                  {a.fecha || 'sin fecha'} · {a.num_piezas} pza · {money(a.importe)} · {a.pagadas} pagadas
+                </span>
+              </div>
+              <ul className="dev-bulto-items">
+                {(a.piezas || []).map((p, i) => (
+                  <li key={`${a.numero}-${p.recambio_id || i}`}>
+                    <div className="dev-item-main">
+                      <span className="dev-mat">
+                        {p.material || '—'}
+                        {Number(p.cantidad) > 1 ? ` · ×${p.cantidad}` : ''}
+                      </span>
+                      <span>{money(p.valor_neto)}</span>
+                      <span className="dev-badge-pago" style={{ background: p.coincidio ? '#14b8a6' : '#f59e0b' }}>
+                        {p.coincidio ? 'Pagada' : 'Sin cruce'}
+                      </span>
+                    </div>
+                    <div className="dev-item-meta">
+                      {p.descripcion || ''}
+                      {p.aviso ? ` · Boletín ${p.aviso}` : ''}
+                      {p.factura_compra ? ` · Fact. compra ${p.factura_compra}` : ''}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      ) : tab === 'verificar' ? (
         <VerificarAbonoPdf
           onApplied={(n) => {
             setMsg(`${n} pieza(s) marcadas como pagadas a partir de la factura rectificativa.`)
