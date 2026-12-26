@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { isSupabaseConfigured } from '../lib/supabase'
 import {
   addReferencia,
-  applyRemoteReferencias,
   deleteReferencia,
   listReferencias,
 } from '../utils/referencias'
 import {
   cloudDeleteReferencia,
-  cloudListReferencias,
   cloudUpsertReferencia,
+  mensajeNubeReferencias,
+  sincronizarReferencias,
 } from '../utils/referenciasCloud'
 
 async function copiarTexto(texto) {
@@ -46,19 +46,19 @@ export default function ReferenciasView() {
   useEffect(() => {
     if (!isSupabaseConfigured) return undefined
     let cancel = false
-    cloudListReferencias()
+    sincronizarReferencias()
       .then((rows) => {
-        if (cancel || !rows.length) return
-        applyRemoteReferencias(rows)
-        setItems(listReferencias())
+        if (!cancel) setItems(rows)
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!cancel) setError(mensajeNubeReferencias(err))
+      })
     return () => {
       cancel = true
     }
   }, [])
 
-  const guardar = (e) => {
+  const guardar = async (e) => {
     e.preventDefault()
     setError('')
     try {
@@ -66,18 +66,21 @@ export default function ReferenciasView() {
       setNombre('')
       setReferencia('')
       refresh()
-      if (isSupabaseConfigured) {
-        cloudUpsertReferencia(item).catch((err) => setError(err.message || String(err)))
-      }
+      if (isSupabaseConfigured) await cloudUpsertReferencia(item)
     } catch (err) {
-      setError(err.message || String(err))
+      setError(mensajeNubeReferencias(err))
     }
   }
 
-  const quitar = (item) => {
-    deleteReferencia(item.id)
-    refresh()
-    if (isSupabaseConfigured) cloudDeleteReferencia(item.id).catch(() => {})
+  const quitar = async (item) => {
+    setError('')
+    try {
+      if (isSupabaseConfigured) await cloudDeleteReferencia(item.id)
+      deleteReferencia(item.id)
+      refresh()
+    } catch (err) {
+      setError(mensajeNubeReferencias(err))
+    }
   }
 
   const copiar = async (item) => {
@@ -91,7 +94,7 @@ export default function ReferenciasView() {
     <div className="rec-wrap ref-wrap">
       <div>
         <h3 className="rec-title">Referencias habituales</h3>
-        <p className="rec-sub">Guarda el nombre y la referencia. Pulsa la referencia para copiarla.</p>
+        <p className="rec-sub">Se guardan en la base de datos. Pulsa la referencia para copiarla.</p>
       </div>
       <form className="ref-form" onSubmit={guardar}>
         <input

@@ -21,6 +21,25 @@ function save(list) {
   return arr
 }
 
+const SEEN = 'boletines-referencias-vistas'
+
+export function idsVistos() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(SEEN) || '[]')
+    return Array.isArray(arr) ? arr : []
+  } catch {
+    return []
+  }
+}
+
+export function marcarVistas(ids) {
+  localStorage.setItem(SEEN, JSON.stringify(ids))
+}
+
+export function guardarLista(list) {
+  return ordenar(save(list))
+}
+
 function ordenar(list) {
   return list.slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'))
 }
