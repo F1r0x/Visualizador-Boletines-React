@@ -129,6 +129,14 @@
   text-align: left;
 }
 
+.escaner-opciones .btn-sm.embalada {
+  border-color: #f59e0b;
+}
+
+.escaner-opciones .btn-sm.suelta {
+  border-color: #16a34a;
+}
+
 .escaner-acciones {
   display: grid;
   grid-template-columns: 1fr 1fr;

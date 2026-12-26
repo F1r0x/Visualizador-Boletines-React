@@ -30,14 +30,6 @@ function mismoAviso(a, b) {
   return false
 }
 
-function textoBoletin(pieza) {
-  const n = pieza?.aviso || pieza?.utilizado_en_aviso || ''
-  const boletin = n ? `Boletín ${n}` : 'Sin boletín en la factura'
-  const unidad = etiquetaUnidad(pieza)
-  const piezaTxt = unidad ? ` · pieza ${unidad}` : ''
-  return `${boletin}${piezaTxt} · ${labelEstado(pieza?.estado)}${pieza?.factura ? ` · factura ${pieza.factura}` : ''}`
-}
-
 function ordenPieza(estado) {
   if (estado === 'en_furgoneta') return 0
   if (estado === 'recibido') return 1
@@ -236,63 +228,74 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
 
     if (modoActual === 'aviso') {
       const sel = String(avisoRef.current || '').trim()
-      const accionables = matches.filter((r) => ['en_furgoneta', 'recibido', 'pedido', 'a_devolver'].includes(r.estado))
-      const delAviso = sel
-        ? accionables.filter((r) => mismoAviso(r.aviso, sel) || mismoAviso(r.utilizado_en_aviso, sel))
-        : accionables
+      const marcables = new Set(['en_furgoneta', 'recibido', 'pedido', 'a_devolver'])
+      const opciones = matches
+        .map((r) => {
+          const ubi = buscarEnBultos(r.id)
+          const aviso = r.aviso || r.utilizado_en_aviso || ''
+          const delSel = !sel || mismoAviso(aviso, sel)
+          return {
+            id: r.id,
+            material: r.material,
+            aviso,
+            estado: r.estado,
+            factura: r.factura || '',
+            descripcion: r.descripcion || '',
+            unidad: etiquetaUnidad(r),
+            bulto: ubi ? `bulto ${ubi.label}${ubi.estado !== 'borrador' ? ' (enviado)' : ''}` : '',
+            marcable: delSel && !ubi && marcables.has(r.estado),
+          }
+        })
+        .sort((a, b) => {
+          const peso = (op) => (op.estado === 'a_devolver' && !op.bulto ? 0 : op.bulto ? 1 : 2)
+          if (peso(a) !== peso(b)) return peso(a) - peso(b)
+          const av = String(a.aviso).localeCompare(String(b.aviso), 'es', { numeric: true })
+          if (av) return av
+          return String(a.unidad).localeCompare(String(b.unidad), 'es', { numeric: true })
+        })
 
-      if (sel && !delAviso.length) {
-        const ajenos = [...new Set(matches.map((r) => r.aviso).filter(Boolean))]
-        const detalle = ajenos.length
-          ? `Esta pieza no pertenece al boletín ${sel}. Está asociada al boletín ${ajenos.join(', ')}.`
-          : matches[0]
-            ? `En el boletín ${sel} no hay ninguna unidad que se pueda marcar. Ahora está en «${labelEstado(matches[0].estado)}».`
-            : 'Este código no coincide con ninguna referencia de las facturas.'
+      if (!opciones.length) {
         setUltimo({
           ok: false,
-          info: Boolean(ajenos.length),
           code,
-          titulo: matches[0]?.material || code,
-          detalle,
+          titulo: code,
+          detalle: 'Este código no coincide con ninguna referencia de las facturas.',
         })
         return
       }
 
-      if (!delAviso.length) {
-        const otra = matches[0]
-        setUltimo({
-          ok: false,
-          code,
-          titulo: otra?.material || code,
-          detalle: otra
-            ? `No se puede marcar desde «${labelEstado(otra.estado)}». ${textoBoletin(otra)}`
-            : 'Este código no coincide con ninguna referencia de las facturas.',
-        })
-        return
-      }
-
-      const opciones = delAviso
-        .slice()
-        .sort((a, b) => (Number(a.unidad) || 1) - (Number(b.unidad) || 1))
-        .map((r) => ({
-          id: r.id,
-          material: r.material,
-          aviso: r.aviso || r.utilizado_en_aviso || '',
-          estado: r.estado,
-          factura: r.factura || '',
-          descripcion: r.descripcion || '',
-          unidad: etiquetaUnidad(r),
-        }))
-      const elegida = opciones.length === 1 ? delAviso[0] : null
+      const sueltas = opciones.filter((op) => op.estado === 'a_devolver' && !op.bulto).length
+      const enBulto = opciones.filter((op) => op.bulto).length
+      const ajenas = sel ? opciones.filter((op) => !mismoAviso(op.aviso, sel)).length : 0
+      const resumen = [
+        `${opciones.length} pieza${opciones.length === 1 ? '' : 's'}`,
+        `${sueltas} a devolver sin bulto`,
+        `${enBulto} ya en un bulto`,
+        ajenas && ajenas === opciones.length ? `ninguna es del boletín ${sel}` : '',
+      ].filter(Boolean).join(' · ')
+      const unica = opciones.length === 1 ? opciones[0] : null
+      const texto = (op) => [
+        `Boletín ${op.aviso || 'sin número'}`,
+        op.unidad ? `pieza ${op.unidad}` : '',
+        labelEstado(op.estado),
+        op.bulto || (op.estado === 'a_devolver' ? 'sin bulto' : ''),
+      ].filter(Boolean).join(' · ')
+      const todasAjenas = Boolean(sel && ajenas === opciones.length)
       setUltimo({
-        ok: true,
+        ok: !todasAjenas,
+        info: Boolean(todasAjenas || (unica && unica.bulto)),
         code,
-        titulo: elegida?.material || delAviso[0].material,
-        detalle: elegida ? (elegida.descripcion || 'Sin descripción') : 'Hay varias piezas con esta referencia. Elige el boletín.',
-        extra: elegida ? textoBoletin(elegida) : `${opciones.length} boletines`,
-        piezaId: elegida?.id || null,
-        estado: elegida?.estado,
-        avisoPieza: elegida?.aviso || elegida?.utilizado_en_aviso || '',
+        titulo: opciones[0].material || code,
+        detalle: unica
+          ? (unica.bulto
+            ? `Boletín ${unica.aviso || 'sin número'}. Ya está en el ${unica.bulto}.`
+            : (unica.descripcion || 'Sin descripción'))
+          : resumen,
+        extra: unica ? texto(unica) : 'Elige la unidad. Las que ya están en un bulto lo indican.',
+        piezaId: unica?.marcable ? unica.id : null,
+        marcable: Boolean(unica?.marcable),
+        estado: unica?.estado,
+        avisoPieza: unica?.aviso || '',
         opciones: opciones.length > 1 ? opciones : null,
       })
       return
@@ -491,23 +494,26 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
                   <button
                     key={op.id}
                     type="button"
-                    className={ultimo.piezaId === op.id ? 'btn-sm active' : 'btn-sm'}
+                    className={`btn-sm${op.bulto ? ' embalada' : ''}${op.estado === 'a_devolver' && !op.bulto ? ' suelta' : ''}${ultimo.piezaId === op.id ? ' active' : ''}`}
                     onClick={() => setUltimo((u) => ({
                       ...u,
-                      piezaId: op.id,
+                      piezaId: op.marcable ? op.id : null,
+                      marcable: op.marcable,
                       avisoPieza: op.aviso,
                       estado: op.estado,
-                      detalle: op.descripcion || u.detalle,
-                      extra: `Boletín ${op.aviso || 'sin número'}${op.unidad ? ` · pieza ${op.unidad}` : ''} · ${labelEstado(op.estado)}${op.factura ? ` · factura ${op.factura}` : ''}`,
+                      detalle: op.bulto
+                        ? `Boletín ${op.aviso || 'sin número'}. Ya está en el ${op.bulto}.`
+                        : (op.descripcion || u.detalle),
+                      extra: [`Boletín ${op.aviso || 'sin número'}`, op.unidad ? `pieza ${op.unidad}` : '', labelEstado(op.estado), op.bulto || (op.estado === 'a_devolver' ? 'sin bulto' : '')].filter(Boolean).join(' · '),
                     }))}
                   >
-                    Boletín {op.aviso || 'sin número'}{op.unidad ? ` · pieza ${op.unidad}` : ''} · {labelEstado(op.estado)}
+                    Boletín {op.aviso || 'sin número'}{op.unidad ? ` · ${op.unidad}` : ''} · {labelEstado(op.estado)}{op.bulto ? ` · ${op.bulto}` : op.estado === 'a_devolver' ? ' · sin bulto' : ''}
                   </button>
                 ))}
               </div>
             )}
             {ultimo.code && <code>{ultimo.code}</code>}
-            {modo === 'aviso' && ultimo.ok && ultimo.piezaId && (
+            {modo === 'aviso' && ultimo.marcable && ultimo.piezaId && (
               <div className="escaner-acciones">
                 <button type="button" className="btn" onClick={() => decidirAviso('utilizado')}>La he montado</button>
                 <button type="button" className="btn" onClick={() => decidirAviso('a_devolver')}>No la he usado</button>
