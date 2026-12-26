@@ -380,7 +380,7 @@ export default function DevolucionesView({ onChange }) {
                       <li key={a.numero}>
                         <button
                           type="button"
-                          className="dev-abono-factura"
+                          className={`dev-abono-factura${abierto ? ' abierto' : ''}`}
                           onClick={() => setAbonoAbierto(abierto ? null : a.numero)}
                         >
                           <span>
