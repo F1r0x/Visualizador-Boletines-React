@@ -44,6 +44,41 @@ function fmtDate(s) {
   }
 }
 
+function mesClave(fecha) {
+  if (!fecha) return ''
+  const s = String(fecha).trim()
+  const dot = s.match(/^(\d{2})\.(\d{2})\.(\d{4})/)
+  if (dot) return `${dot[3]}-${dot[2]}`
+  const iso = s.match(/^(\d{4})-(\d{2})/)
+  if (iso) return `${iso[1]}-${iso[2]}`
+  const d = new Date(s)
+  if (!Number.isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  }
+  return ''
+}
+
+function labelMes(ym) {
+  if (!ym) return 'Sin fecha'
+  const [y, m] = ym.split('-')
+  const nombres = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+  const i = Number(m) - 1
+  return `${nombres[i] || m} ${y}`
+}
+
+function abonosUnicos(rows) {
+  const map = new Map()
+  for (const a of rows || []) {
+    const key = String(a.numero || '').trim()
+    if (!key) continue
+    const prev = map.get(key)
+    const ta = Date.parse(a.actualizado || '') || 0
+    const tb = prev ? (Date.parse(prev.actualizado || '') || 0) : -1
+    if (!prev || ta >= tb) map.set(key, a)
+  }
+  return [...map.values()].sort((a, b) => String(b.numero).localeCompare(String(a.numero)))
+}
+
 export default function DevolucionesView({ onChange }) {
   const [tick, setTick] = useState(0)
   const [selectedId, setSelectedId] = useState(null)
@@ -51,6 +86,8 @@ export default function DevolucionesView({ onChange }) {
   const [msg, setMsg] = useState('')
   const [tab, setTab] = useState('lista')
   const [abonos, setAbonos] = useState(null)
+  const [filtroMesAbono, setFiltroMesAbono] = useState('')
+  const [abonoAbierto, setAbonoAbierto] = useState(null)
 
   const refresh = useCallback(() => {
     setTick((t) => t + 1)
@@ -131,6 +168,43 @@ export default function DevolucionesView({ onChange }) {
     [selectedId, tick]
   )
   const pendientesPago = useMemo(() => listadoPendientePago(), [tick])
+  const abonosLista = useMemo(() => abonosUnicos(abonos), [abonos])
+  const mesesAbono = useMemo(() => {
+    const set = new Set(abonosLista.map((a) => mesClave(a.fecha)).filter(Boolean))
+    return [...set].sort().reverse()
+  }, [abonosLista])
+  const abonosMes = useMemo(() => {
+    if (!filtroMesAbono) return abonosLista
+    return abonosLista.filter((a) => mesClave(a.fecha) === filtroMesAbono)
+  }, [abonosLista, filtroMesAbono])
+  const resumenAbonos = useMemo(() => {
+    const piezasVistas = new Map()
+    let importe = 0
+    let sinCruce = 0
+    for (const a of abonosLista) {
+      importe += Math.abs(Number(a.importe) || 0)
+      for (const p of a.piezas || []) {
+        if (!p.coincidio) {
+          sinCruce += 1
+          continue
+        }
+        const id = p.recambio_id ? String(p.recambio_id) : ''
+        if (!id) continue
+        const prev = piezasVistas.get(id)
+        if (prev) prev.facturas.add(a.numero)
+        else piezasVistas.set(id, { material: p.material, facturas: new Set([a.numero]), valor: Math.abs(Number(p.valor_neto) || 0) })
+      }
+    }
+    const repetidas = [...piezasVistas.values()].filter((p) => p.facturas.size > 1)
+    const pendienteImporte = pendientesPago.reduce((n, it) => n + Math.abs(Number(it.valor_neto) || 0), 0)
+    return {
+      importe,
+      cobradas: piezasVistas.size,
+      sinCruce,
+      repetidas,
+      pendienteImporte,
+    }
+  }, [abonosLista, pendientesPago])
 
   const onCrear = () => {
     setError('')
@@ -220,7 +294,7 @@ export default function DevolucionesView({ onChange }) {
             className={`btn-sm${tab === 'abonos' ? ' primary' : ''}`}
             onClick={() => setTab('abonos')}
           >
-            Abonos{abonos ? ` (${abonos.length})` : ''}
+            Abonos{abonos ? ` (${abonosLista.length})` : ''}
           </button>
           <button
             type="button"
@@ -259,43 +333,130 @@ export default function DevolucionesView({ onChange }) {
       {tab === 'abonos' ? (
         <div className="dev-bultos">
           <p className="dev-sub">
-            Facturas de abono ya procesadas. Cada una guarda el número, las cantidades y las piezas.
+            Cada factura de abono sale una sola vez. El importe no se suma dos veces si el mismo
+            número llega otra vez, y una pieza que esté en dos facturas se cuenta solo una.
           </p>
           {!isSupabaseConfigured && <div className="rec-empty">Supabase no configurado.</div>}
-          {isSupabaseConfigured && abonos && abonos.length === 0 && (
+          {isSupabaseConfigured && abonos && abonosLista.length === 0 && (
             <div className="rec-empty">Todavía no hay ningún abono registrado.</div>
           )}
-          {(abonos || []).map((a) => (
-            <div key={a.numero} className="dev-bulto">
-              <div className="dev-bulto-head">
-                <strong>Abono {a.numero}</strong>
-                <span>
-                  {a.fecha || 'sin fecha'} · {a.num_piezas} pza · {money(a.importe)} · {a.pagadas} pagadas
-                </span>
+          {abonosLista.length > 0 && (
+            <>
+              <div className="dev-abono-resumen">
+                <span><strong>{abonosLista.length}</strong> facturas</span>
+                <span>Abonado <strong>{money(resumenAbonos.importe)}</strong></span>
+                <span>Cobradas <strong>{resumenAbonos.cobradas}</strong></span>
+                <span>Sin cobrar <strong>{pendientesPago.length}</strong> · {money(resumenAbonos.pendienteImporte)}</span>
               </div>
-              <ul className="dev-bulto-items">
-                {(a.piezas || []).map((p, i) => (
-                  <li key={`${a.numero}-${p.recambio_id || i}`}>
-                    <div className="dev-item-main">
-                      <span className="dev-mat">
-                        {p.material || '—'}
-                        {Number(p.cantidad) > 1 ? ` · ×${p.cantidad}` : ''}
-                      </span>
-                      <span>{money(p.valor_neto)}</span>
-                      <span className="dev-badge-pago" style={{ background: p.coincidio ? '#14b8a6' : '#f59e0b' }}>
-                        {p.coincidio ? 'Pagada' : 'Sin cruce'}
-                      </span>
+              {resumenAbonos.repetidas.length > 0 && (
+                <div className="rec-error">
+                  Estas piezas están en más de una factura y no se han sumado dos veces:{' '}
+                  {resumenAbonos.repetidas.map((p) => `${p.material} (${[...p.facturas].join(', ')})`).join(' · ')}
+                </div>
+              )}
+              <div className="rec-facturas">
+                <div className="rec-facturas-head" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <h4 style={{ margin: 0 }}>Facturas de abono</h4>
+                  <select
+                    className="filter-select"
+                    value={filtroMesAbono}
+                    onChange={(e) => setFiltroMesAbono(e.target.value)}
+                    title="Filtrar abonos por mes"
+                  >
+                    <option value="">Todos los meses ({abonosLista.length})</option>
+                    {mesesAbono.map((m) => (
+                      <option key={m} value={m}>
+                        {labelMes(m)} ({abonosLista.filter((a) => mesClave(a.fecha) === m).length})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <ul>
+                  {abonosMes.map((a) => {
+                    const cob = (a.piezas || []).filter((p) => p.coincidio).length
+                    const sin = (a.piezas || []).filter((p) => !p.coincidio).length
+                    const abierto = abonoAbierto === a.numero
+                    return (
+                      <li key={a.numero}>
+                        <button
+                          type="button"
+                          className="dev-abono-factura"
+                          onClick={() => setAbonoAbierto(abierto ? null : a.numero)}
+                        >
+                          <span>
+                            {a.numero}
+                            {' · '}
+                            {a.fecha || 'sin fecha'}
+                            {' · '}
+                            {a.num_piezas || (a.piezas || []).length} pza
+                            {' · '}
+                            {money(a.importe)}
+                            {cob ? ` · ${cob} cobradas` : ''}
+                            {sin ? ` · ${sin} sin cruce` : ''}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {abonosMes.length === 0 && <p className="rec-sub">No hay abonos en ese mes.</p>}
+              </div>
+              {abonoAbierto && abonosMes.some((a) => a.numero === abonoAbierto) && (
+                <div className="dev-bulto">
+                  <div className="dev-bulto-head">
+                    <strong>Abono {abonoAbierto}</strong>
+                  </div>
+                  <ul className="dev-bulto-items">
+                    {(abonosMes.find((a) => a.numero === abonoAbierto)?.piezas || []).map((p, i) => (
+                      <li key={`${abonoAbierto}-${p.recambio_id || i}`}>
+                        <div className="dev-item-main">
+                          <span className="dev-mat">
+                            {p.material || '—'}
+                            {Number(p.cantidad) > 1 ? ` · ×${p.cantidad}` : ''}
+                          </span>
+                          <span>{money(p.valor_neto)}</span>
+                          <span className="dev-badge-pago" style={{ background: p.coincidio ? '#14b8a6' : '#f59e0b' }}>
+                            {p.coincidio ? 'Cobrada' : 'Sin cruce'}
+                          </span>
+                        </div>
+                        <div className="dev-item-meta">
+                          {p.descripcion || ''}
+                          {p.aviso ? ` · Boletín ${p.aviso}` : ''}
+                          {p.factura_compra ? ` · Fact. compra ${p.factura_compra}` : ''}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+          <div className="dev-pagos" style={{ marginTop: '1rem' }}>
+            <h4 style={{ margin: '0 0 0.35rem' }}>Aún sin cobrar</h4>
+            <p className="dev-sub">
+              Piezas de bultos ya enviados que todavía no aparecen en ninguna factura de abono.
+            </p>
+            {pendientesPago.length === 0 ? (
+              <div className="rec-empty">No queda ninguna pieza de un bulto enviado sin cobrar.</div>
+            ) : (
+              <ul className="dev-pago-list">
+                {pendientesPago.map((it) => (
+                  <li key={`${it.devolucion_id}-${it.recambio_id}`}>
+                    <div className="dev-pago-main">
+                      <strong>{it.material || '—'}</strong>
+                      <span className="dev-badge-bulto">{it.bulto_label}</span>
+                      <span>{money(it.valor_neto)}</span>
                     </div>
-                    <div className="dev-item-meta">
-                      {p.descripcion || ''}
-                      {p.aviso ? ` · Boletín ${p.aviso}` : ''}
-                      {p.factura_compra ? ` · Fact. compra ${p.factura_compra}` : ''}
+                    <div className="dev-pago-meta">
+                      {it.descripcion || ''}
+                      {it.factura ? ` · Fact. ${it.factura}` : ''}
+                      {it.aviso ? ` · Aviso ${it.aviso}` : ''}
                     </div>
                   </li>
                 ))}
               </ul>
-            </div>
-          ))}
+            )}
+          </div>
         </div>
       ) : tab === 'verificar' ? (
         <VerificarAbonoPdf
