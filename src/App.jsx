@@ -418,11 +418,12 @@ export default function App() {
     )
   }
 
-  const esAvisos = vista === 'lista' || vista === 'calendario' || vista === 'preparaciones' || vista === 'referencias'
+  const esSeccionAvisos = vista === 'lista' || vista === 'calendario' || vista === 'preparaciones'
+  const menuSecundario = esSeccionAvisos || vista === 'referencias'
   const containerClass = [
     'container',
     vista === 'escaner' ? 'vista-escaner' : '',
-    esAvisos ? 'vista-avisos' : 'vista-taller',
+    menuSecundario ? 'vista-avisos' : 'vista-taller',
   ].filter(Boolean).join(' ')
 
   return (
@@ -430,8 +431,10 @@ export default function App() {
       <header>
         <div className="header-top">
           <div>
-            <h1>{esAvisos ? 'Boletines de Servicio' : 'Recambios'}</h1>
-            <p>{esAvisos
+            <h1>{vista === 'referencias' ? 'Referencias' : esSeccionAvisos ? 'Boletines de Servicio' : 'Recambios'}</h1>
+            <p>{vista === 'referencias'
+              ? 'Piezas que usas a menudo. Pulsa la referencia para copiarla.'
+              : esSeccionAvisos
               ? 'Sube el PDF del boletin, n8n lo procesa y gestiona tus avisos'
               : 'Pedidos, piezas, escáner y devoluciones'}</p>
           </div>
@@ -449,7 +452,7 @@ export default function App() {
 
       <OfflineBanner />
 
-      {esAvisos && (
+      {esSeccionAvisos && (
       <div className="controls">
         <div
           className={`drop-zone ${dragOver ? 'dragover' : ''} ${file ? 'has-file' : ''}`}
@@ -514,7 +517,7 @@ export default function App() {
 
       {status.msg && <div className={`status ${status.type}`}>{status.msg}</div>}
 
-      {esAvisos && (
+      {esSeccionAvisos && (
       <Suspense fallback={null}>
       <RemindersBanner
         avisos={avisosCalendario}
