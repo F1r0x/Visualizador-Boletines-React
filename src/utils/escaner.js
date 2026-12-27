@@ -1,8 +1,10 @@
 /**
  * Validación del código leído.
- * Solo cuenta si es la referencia de la factura, entera.
- * Se admiten ceros a la izquierda y un sufijo detrás de la referencia
- * (lote). No vale un trozo, ni un código que solo termine por la referencia.
+ * Cuenta si es la referencia de la factura, entera, con o sin ceros
+ * a la izquierda. Una referencia corta (00032738 → 32738) también vale
+ * si coincide entera: está en la factura, no es una lectura a medias.
+ * Se admite un sufijo de lote solo si la ancla tiene al menos 6 caracteres.
+ * No vale un trozo, ni un código que solo termine por la referencia.
  * Un EAN-13 o GTIN-14 con dígito de control mal leído se descarta.
  */
 
@@ -10,6 +12,12 @@ export function normalizarCodigo(raw) {
   return String(raw || '')
     .toUpperCase()
     .replace(/[\s-]/g, '')
+}
+
+function limpiarLectura(raw) {
+  let s = normalizarCodigo(raw)
+  s = s.replace(/^\][A-Z][0-9]/, '')
+  return s
 }
 
 export function unidades(recambio) {
@@ -39,12 +47,45 @@ function clave(material) {
   return normalizarCodigo(material).replace(/^0+/, '')
 }
 
+/** exacto | sufijo | null */
+function encaja(codigo, material) {
+  const m = normalizarCodigo(material)
+  const k = clave(material)
+  const c = codigo.replace(/^0+/, '')
+  if (!m || !k || !codigo) return null
+  if (codigo === m || c === k) return 'exacto'
+  if (k.length >= 6 && c.startsWith(k) && c.length > k.length) return 'sufijo'
+  if (k.length < 6 && m.length >= 6 && codigo.startsWith(m) && codigo.length > m.length) return 'sufijo'
+  return null
+}
+
+function agrupar(codigo, lista, soloExacto) {
+  const grupos = new Map()
+  for (const r of lista || []) {
+    const como = encaja(codigo, r.material)
+    if (!como || (soloExacto && como !== 'exacto')) continue
+    const k = clave(r.material)
+    const prev = grupos.get(k) || { material: r.material, largo: k.length, piezas: [] }
+    prev.piezas.push(r)
+    grupos.set(k, prev)
+  }
+  return grupos
+}
+
+function elegir(grupos) {
+  if (!grupos.size) return null
+  const mejor = Math.max(...[...grupos.values()].map((g) => g.largo))
+  const ganadores = [...grupos.values()].filter((g) => g.largo === mejor)
+  if (ganadores.length > 1) return { ambiguo: true }
+  return { piezas: ganadores[0].piezas }
+}
+
 export function validarCodigo(raw, lista) {
-  const codigo = normalizarCodigo(raw)
+  const codigo = limpiarLectura(raw)
   if (!codigo) {
     return { aceptado: false, motivo: 'No se ha leído ningún código.', codigo, piezas: [] }
   }
-  if (!/^[A-Z0-9]+$/.test(codigo) || codigo.length < 6) {
+  if (!/^[A-Z0-9]+$/.test(codigo) || codigo.length < 4) {
     return {
       aceptado: false,
       motivo: 'Lectura a medias. Vuelve a enfocar la etiqueta.',
@@ -70,34 +111,33 @@ export function validarCodigo(raw, lista) {
     }
   }
 
-  const grupos = new Map()
-  for (const r of lista || []) {
-    const m = normalizarCodigo(r.material)
-    const k = clave(r.material)
-    if (!m || k.length < 6) continue
-    const mismo = codigo === m || codigo.replace(/^0+/, '') === k
-    const conSufijo = !mismo && k.length >= 6 && codigo.replace(/^0+/, '').startsWith(k)
-      && codigo.replace(/^0+/, '').length > k.length
-    if (!mismo && !conSufijo) continue
-    const prev = grupos.get(k) || { material: r.material, largo: k.length, piezas: [] }
-    prev.piezas.push(r)
-    grupos.set(k, prev)
+  let grupos = agrupar(codigo, lista, false)
+  if (!grupos.size) {
+    for (const ai of ['240', '241']) {
+      if (!codigo.startsWith(ai) || codigo.length <= ai.length + 4) continue
+      const alt = agrupar(codigo.slice(ai.length), lista, true)
+      if (alt.size) {
+        grupos = alt
+        break
+      }
+    }
   }
 
   if (!grupos.size) {
     return {
       aceptado: false,
-      motivo: ean
-        ? 'EAN correcto, pero no es la referencia de ninguna factura.'
-        : 'No coincide con ninguna referencia de las facturas.',
+      motivo: codigo.length < 6
+        ? 'Lectura a medias. Vuelve a enfocar la etiqueta.'
+        : (ean
+          ? 'EAN correcto, pero no es la referencia de ninguna factura.'
+          : 'No coincide con ninguna referencia de las facturas.'),
       codigo,
       piezas: [],
     }
   }
 
-  const mejor = Math.max(...[...grupos.values()].map((g) => g.largo))
-  const ganadores = [...grupos.values()].filter((g) => g.largo === mejor)
-  if (ganadores.length > 1) {
+  const elegido = elegir(grupos)
+  if (!elegido || elegido.ambiguo) {
     return {
       aceptado: false,
       motivo: 'Varias referencias distintas coinciden. No se ha contado.',
@@ -109,7 +149,7 @@ export function validarCodigo(raw, lista) {
     aceptado: true,
     motivo: 'Referencia válida.',
     codigo,
-    piezas: ganadores[0].piezas,
+    piezas: elegido.piezas,
   }
 }
 
