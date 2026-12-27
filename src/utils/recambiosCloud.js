@@ -2,6 +2,33 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase'
 
 export { isSupabaseConfigured }
 
+const ESTADOS_OK = new Set([
+  'pedido',
+  'recibido',
+  'en_furgoneta',
+  'utilizado',
+  'a_devolver',
+  'en_bulto',
+  'devuelto',
+  'pagado',
+  'consulta',
+])
+
+function estadoDeFila(row, payload) {
+  if (ESTADOS_OK.has(row?.estado)) return row.estado
+  if (ESTADOS_OK.has(payload?.estado)) return payload.estado
+  return 'pedido'
+}
+
+function historialConColumna(payload, estado, en) {
+  const historial = Array.isArray(payload?.historial_estados) ? [...payload.historial_estados] : []
+  const ultimo = historial[historial.length - 1]
+  if (estado && (!ultimo || ultimo.estado !== estado)) {
+    historial.push({ estado, en: en || null, origen: 'nube' })
+  }
+  return historial
+}
+
 function marcaTiempo(r) {
   const t = Date.parse(r?.actualizado || r?.creado || '')
   return Number.isFinite(t) ? new Date(t).toISOString() : '1970-01-01T00:00:00.000Z'
@@ -68,14 +95,18 @@ function recambioToRow(r) {
 function rowToRecambio(row) {
   if (!row) return null
   if (row.payload && typeof row.payload === 'object') {
+    const estado = estadoDeFila(row, row.payload)
     return {
       ...row.payload,
       id: row.local_id || row.payload.id,
       cloudId: row.id,
+      estado,
+      historial_estados: historialConColumna(row.payload, estado, row.updated_at || row.payload.actualizado),
       actualizado: row.updated_at || row.payload.actualizado,
       creado: row.created_at || row.payload.creado,
     }
   }
+  const estado = estadoDeFila(row, null)
   return {
     id: row.local_id,
     cloudId: row.id,
@@ -99,10 +130,14 @@ function rowToRecambio(row) {
     servicio: row.servicio || null,
     aviso: row.aviso || null,
     pedido_sufijo: row.pedido_sufijo || null,
-    estado: row.estado || 'pedido',
+    estado,
     utilizado_en_aviso: row.utilizado_en_aviso || null,
     notas: row.notas || '',
-    historial_estados: row.historial_estados || [],
+    historial_estados: historialConColumna(
+      { historial_estados: row.historial_estados },
+      estado,
+      row.updated_at,
+    ),
     creado: row.created_at,
     actualizado: row.updated_at,
   }
