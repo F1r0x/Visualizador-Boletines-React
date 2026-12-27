@@ -404,7 +404,7 @@ export function aplicarCambiosEstado(cambios) {
     if (i == null) throw new Error('Pieza no encontrada en el almacén')
     const actual = list[i]
     if (actual.estado === c.estado) continue
-    if (!puedeCambiarEstado(actual.estado, c.estado)) {
+    if (!c.forzar && !puedeCambiarEstado(actual.estado, c.estado)) {
       throw new Error(
         `No se puede pasar «${actual.material || actual.id}» de «${labelEstado(actual.estado)}» a «${labelEstado(c.estado)}»`
       )

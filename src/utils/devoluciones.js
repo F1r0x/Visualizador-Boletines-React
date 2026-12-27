@@ -506,32 +506,90 @@ export function efectuarDevolucion(devId) {
  * Dentro de un bulto sin enviar el estado es «En bulto».
  * «A devolver» es lo que todavía no se ha guardado en ninguno.
  * «Devuelto» solo si ese bulto ya se envió.
+ * Si la línea se partió en unidades después de enviarla, las unidades
+ * siguen siendo de ese bulto: no pueden quedarse en «A devolver».
  */
 export function sincronizarEstadoConBultos() {
   const devs = loadAll()
-  const enviados = new Set()
+  const recs = listRecambios()
   const enBorrador = new Set()
+  const destino = new Map()
+
   for (const d of devs) {
-    const dest = d.estado === 'efectuada' || d.estado === 'cerrada'
-      ? enviados
-      : d.estado === 'borrador'
-        ? enBorrador
-        : null
-    if (!dest) continue
+    if (d.estado !== 'borrador') continue
     for (const b of d.bultos || []) {
       for (const it of b.items || []) {
-        if (it.recambio_id) dest.add(String(it.recambio_id))
+        if (it.recambio_id) enBorrador.add(String(it.recambio_id))
       }
     }
+  }
+
+  const anadir = []
+  for (const d of devs) {
+    if (d.estado !== 'efectuada' && d.estado !== 'cerrada') continue
+    for (const b of d.bultos || []) {
+      const extra = []
+      for (const it of b.items || []) {
+        const id = String(it.recambio_id || '')
+        if (!id || enBorrador.has(id)) continue
+        const want = it.pagado ? 'pagado' : 'devuelto'
+        if (destino.get(id) !== 'pagado') destino.set(id, want)
+        if (it.unidad || it.unidades_grupo) continue
+        for (const r of recs) {
+          const rid = String(r.id)
+          if (!rid.startsWith(`${id}-u`)) continue
+          if (enBorrador.has(rid) || r.estado === 'utilizado') continue
+          if (destino.get(rid) !== 'pagado') destino.set(rid, want)
+          const yaEnBulto = (b.items || []).some((x) => String(x.recambio_id) === rid)
+            || extra.some((x) => String(x.recambio_id) === rid)
+          if (!yaEnBulto) {
+            extra.push({
+              ...it,
+              recambio_id: r.id,
+              cantidad: 1,
+              unidad: r.unidad || null,
+              unidades_grupo: r.unidades_grupo || null,
+              valor_neto: r.valor_neto ?? it.valor_neto,
+              pagado: Boolean(it.pagado),
+            })
+          }
+        }
+      }
+      if (extra.length) anadir.push({ devId: d.id, bultoId: b.id, extra })
+    }
+  }
+
+  for (const t of anadir) {
+    const d = getDevolucion(t.devId)
+    if (!d) continue
+    const bultos = (d.bultos || []).map((b) => {
+      if (b.id !== t.bultoId) return b
+      const ids = new Set((b.items || []).map((it) => String(it.recambio_id)))
+      const items = [...(b.items || [])]
+      for (const it of t.extra) {
+        if (ids.has(String(it.recambio_id))) continue
+        items.push(it)
+        ids.add(String(it.recambio_id))
+      }
+      return { ...b, items }
+    })
+    updateDevolucion(d.id, { bultos })
   }
 
   const cambios = []
   for (const r of listRecambios()) {
     const id = String(r.id)
-    if (enviados.has(id)) {
-      if ((r.estado === 'en_bulto' || r.estado === 'a_devolver') && puedeCambiarEstado(r.estado, 'devuelto')) {
-        cambios.push({ id: r.id, estado: 'devuelto', origen: 'bultos-enviados' })
-      }
+    if (destino.has(id) && !enBorrador.has(id)) {
+      const want = destino.get(id)
+      if (r.estado === 'utilizado') continue
+      if (r.estado === want) continue
+      if (r.estado === 'pagado') continue
+      cambios.push({
+        id: r.id,
+        estado: want,
+        origen: want === 'pagado' ? 'abono-bulto' : 'bultos-enviados',
+        forzar: true,
+      })
       continue
     }
     if (enBorrador.has(id)) {
@@ -555,9 +613,9 @@ export function sincronizarEstadoConBultos() {
     }
   }
 
-  if (!cambios.length) return { changed: 0 }
+  if (!cambios.length) return { changed: 0, reenganchadas: anadir.reduce((n, t) => n + t.extra.length, 0) }
   aplicarCambiosEstado(cambios)
-  return { changed: cambios.length }
+  return { changed: cambios.length, reenganchadas: anadir.reduce((n, t) => n + t.extra.length, 0) }
 }
 
 export function setItemPagado(devId, recambioId, pagado = true) {
@@ -582,8 +640,14 @@ export function setItemPagado(devId, recambioId, pagado = true) {
   const r = getRecambio(recambioId)
   if (r) {
     try {
-      if (pagado && r.estado === 'devuelto') {
-        setEstadoRecambio(recambioId, 'pagado', { origen: `pago:${devId}` })
+      if (pagado && r.estado !== 'pagado') {
+        if (r.estado !== 'devuelto' && puedeCambiarEstado(r.estado, 'devuelto')) {
+          setEstadoRecambio(recambioId, 'devuelto', { origen: `pago:${devId}` })
+        }
+        const ahora = getRecambio(recambioId)
+        if (ahora && ahora.estado === 'devuelto') {
+          setEstadoRecambio(recambioId, 'pagado', { origen: `pago:${devId}` })
+        }
       } else if (!pagado && r.estado === 'pagado') {
         setEstadoRecambio(recambioId, 'devuelto', { origen: `pago-revert:${devId}` })
       }
