@@ -1,18 +1,37 @@
 /**
  * Cruza una factura rectificativa (abono BSH) con piezas pendientes de pago.
- * Matching principal por código de material.
+ * El código manda: 00032738 y 32738 son la misma referencia.
+ * Si el PDF trae el importe a 0, no se descarta: se cruza por el código.
  */
 import { listadoPendientePago } from './devoluciones'
 
-function normMat(m) {
-  return String(m || '').replace(/\s+/g, '').toUpperCase()
+function claveMaterial(m) {
+  const s = String(m || '').replace(/[\s-]/g, '').toUpperCase()
+  if (!s) return ''
+  return s.replace(/^0+/, '') || s
 }
 
-export function verificarAbonoConPendientes(lineas = []) {
-  const pendientes = listadoPendientePago()
+function valorDe(n) {
+  const v = Math.abs(Number(n) || 0)
+  return Number.isFinite(v) ? v : 0
+}
+
+function elegir(libres, valorPdf, cantidad) {
+  if (!libres.length) return []
+  const n = Math.min(libres.length, Math.max(1, Math.round(Number(cantidad) || 1)))
+  if (!(valorPdf > 0)) return libres.slice(0, n)
+  const cercanos = libres
+    .map((c) => ({ c, diff: Math.abs(valorPdf - valorDe(c.valor_neto)) }))
+    .filter((x) => x.diff < 0.5)
+    .sort((a, b) => a.diff - b.diff)
+  return cercanos.slice(0, n).map((x) => x.c)
+}
+
+export function verificarAbonoConPendientes(lineas = [], pendientesArg) {
+  const pendientes = Array.isArray(pendientesArg) ? pendientesArg : listadoPendientePago()
   const byMat = new Map()
   for (const p of pendientes) {
-    const k = normMat(p.material)
+    const k = claveMaterial(p.material)
     if (!k) continue
     if (!byMat.has(k)) byMat.set(k, [])
     byMat.get(k).push(p)
@@ -23,31 +42,22 @@ export function verificarAbonoConPendientes(lineas = []) {
   const usedIds = new Set()
 
   for (const lin of lineas) {
-    const mat = normMat(lin.material)
+    const mat = claveMaterial(lin.material)
     if (!mat) continue
-    const candidates = byMat.get(mat) || []
-    const valorPdf = Math.abs(Number(lin.valor_neto) || 0)
-    let best = null
-    let bestDiff = Infinity
-    for (const c of candidates) {
-      if (usedIds.has(c.recambio_id)) continue
-      const valorPend = Math.abs(Number(c.valor_neto) || 0)
-      const diff = Math.abs(valorPdf - valorPend)
-      if (diff < bestDiff) {
-        best = c
-        bestDiff = diff
-      }
+    const libres = (byMat.get(mat) || []).filter((c) => !usedIds.has(c.recambio_id))
+    const elegidas = elegir(libres, valorDe(lin.valor_neto), lin.cantidad)
+    if (!elegidas.length) {
+      unmatchedInPdf.push(lin)
+      continue
     }
-    if (best && bestDiff < 0.5) {
+    for (const best of elegidas) {
       matched.push({
         linea: lin,
         pendiente: best,
-        valorPdf,
-        valorPendiente: Math.abs(Number(best.valor_neto) || 0),
+        valorPdf: valorDe(lin.valor_neto),
+        valorPendiente: valorDe(best.valor_neto),
       })
       usedIds.add(best.recambio_id)
-    } else {
-      unmatchedInPdf.push(lin)
     }
   }
 
