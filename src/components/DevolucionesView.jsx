@@ -7,6 +7,7 @@ import {
   deleteDevolucion,
   addBulto,
   removeBulto,
+  sacarPiezaDelBulto,
   moveItemToBulto,
   hacerBultoPropio,
   efectuarDevolucion,
@@ -724,11 +725,16 @@ function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete
                 {(b.items || []).length} pza ·{' '}
                 {money((b.items || []).reduce((s, it) => s + (Number(it.valor_neto) || 0), 0))}
               </span>
-              {editable && (dev.bultos || []).length > 1 && (
+              {editable && (
                 <button
                   type="button"
                   className="btn-sm btn-danger"
                   onClick={() => {
+                    const n = (b.items || []).length
+                    const aviso = n
+                      ? `¿Quitar el bulto ${labelBulto(b, total)}?\n${n} pieza(s) volverán a «A devolver». No se quedan en otro bulto.`
+                      : `¿Quitar el bulto ${labelBulto(b, total)}?`
+                    if (!window.confirm(aviso)) return
                     try {
                       removeBulto(dev.id, b.id)
                       onRefresh()
@@ -799,6 +805,20 @@ function DevolucionDetail({ dev, onRefresh, onError, onMsg, onEfectuar, onDelete
                         }}
                       >
                         Bulto propio
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-sm"
+                        onClick={() => {
+                          try {
+                            sacarPiezaDelBulto(dev.id, it.recambio_id)
+                            onRefresh()
+                          } catch (err) {
+                            onError(err.message || String(err))
+                          }
+                        }}
+                      >
+                        Sacar
                       </button>
                     </div>
                   )}

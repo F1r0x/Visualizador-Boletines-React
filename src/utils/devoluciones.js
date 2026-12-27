@@ -359,18 +359,43 @@ export function removeBulto(devId, bultoId) {
   const d = getDevolucion(devId)
   if (!d) throw new Error('Devolución no encontrada')
   if (d.estado !== 'borrador') throw new Error('Solo se editan bultos en borrador')
-  const bultos = (d.bultos || []).filter((b) => b.id !== bultoId)
-  if (!bultos.length) {
-    throw new Error('Debe quedar al menos un bulto.')
-  }
   const removed = (d.bultos || []).find((b) => b.id === bultoId)
-  if (removed?.items?.length) {
-    bultos[0] = {
-      ...bultos[0],
-      items: [...(bultos[0].items || []), ...removed.items],
+  if (!removed) throw new Error('Bulto no encontrado')
+  const bultos = (d.bultos || []).filter((b) => b.id !== bultoId)
+  const saved = updateDevolucion(devId, { bultos })
+  soltarPiezas(removed.items || [])
+  return saved
+}
+
+/** Quita una pieza del borrador. Vuelve a «A devolver» porque ya no está en ningún bulto. */
+export function sacarPiezaDelBulto(devId, recambioId) {
+  const d = getDevolucion(devId)
+  if (!d) throw new Error('Devolución no encontrada')
+  if (d.estado !== 'borrador') throw new Error('Solo se editan bultos en borrador')
+  const id = String(recambioId || '')
+  let found = null
+  const bultos = (d.bultos || []).map((b) => {
+    const items = []
+    for (const it of b.items || []) {
+      if (String(it.recambio_id) === id) found = it
+      else items.push(it)
+    }
+    return { ...b, items }
+  })
+  if (!found) throw new Error('Pieza no encontrada en esta devolución')
+  const saved = updateDevolucion(devId, { bultos })
+  soltarPiezas([found])
+  return saved
+}
+
+function soltarPiezas(items) {
+  for (const it of items || []) {
+    const r = getRecambio(it.recambio_id)
+    if (!r || buscarEnBultos(r.id)) continue
+    if (r.estado === 'en_bulto' && puedeCambiarEstado(r.estado, 'a_devolver')) {
+      setEstadoRecambio(r.id, 'a_devolver', { origen: 'fuera-de-bulto' })
     }
   }
-  return updateDevolucion(devId, { bultos })
 }
 
 export function moveItemToBulto(devId, recambioId, bultoIdDestino) {
