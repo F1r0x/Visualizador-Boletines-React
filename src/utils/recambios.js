@@ -647,7 +647,8 @@ export function mergeRecambiosLists(localList, remoteList) {
         if (tsOf(kWin) >= tsOf(item)) continue
       }
     }
-    winners.set(item.id, item)
+    const prev = winners.get(item.id)
+    if (!prev || tsOf(item) > tsOf(prev)) winners.set(item.id, item)
   }
   for (const item of byKey.values()) {
     if (!winners.has(item.id)) {
