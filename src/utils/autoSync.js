@@ -104,11 +104,20 @@ async function flushRecambios() {
     return { ok: true, skipped: 'empty' }
   }
   try {
-    await cloudUpsertRecambiosBatch(local)
+    const remote = await cloudListRecambios()
+    if (remote.length) applyRemoteRecambios(remote)
+    const local = listRecambios()
+    if (!local.length) {
+      const q = loadQueue()
+      q.recambios = false
+      saveQueue(q)
+      return { ok: true, skipped: 'empty' }
+    }
+    const res = await cloudUpsertRecambiosBatch(local)
     const q = loadQueue()
     q.recambios = false
     saveQueue(q)
-    return { ok: true, count: local.length }
+    return { ok: true, count: res.upserted, omitidas: res.omitidas }
   } catch (err) {
     console.warn('[autoSync recambios]', err?.message || err)
     return { ok: false, error: err }
@@ -126,11 +135,20 @@ async function flushDevoluciones() {
     return { ok: true, skipped: 'empty' }
   }
   try {
-    await cloudUpsertDevolucionesBatch(local)
+    const remote = await cloudListDevoluciones()
+    if (remote.length) applyRemoteDevoluciones(remote)
+    const local = listDevoluciones()
+    if (!local.length) {
+      const q = loadQueue()
+      q.devoluciones = false
+      saveQueue(q)
+      return { ok: true, skipped: 'empty' }
+    }
+    const res = await cloudUpsertDevolucionesBatch(local)
     const q = loadQueue()
     q.devoluciones = false
     saveQueue(q)
-    return { ok: true, count: local.length }
+    return { ok: true, count: res.upserted, omitidas: res.omitidas }
   } catch (err) {
     console.warn('[autoSync devoluciones]', err?.message || err)
     return { ok: false, error: err }

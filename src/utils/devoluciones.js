@@ -41,7 +41,11 @@ function loadAll() {
 
 function saveAll(list) {
   const arr = Array.isArray(list) ? list.slice(0, MAX) : []
-  localStorage.setItem(KEY, JSON.stringify(arr))
+  const next = JSON.stringify(arr)
+  let prev = null
+  try { prev = localStorage.getItem(KEY) } catch { /* ignore */ }
+  if (prev === next) return arr
+  localStorage.setItem(KEY, next)
   try {
     window.dispatchEvent(new CustomEvent('boletines-devoluciones-changed'))
   } catch {

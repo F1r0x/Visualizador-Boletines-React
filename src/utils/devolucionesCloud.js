@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { statsDevolucion } from './devoluciones'
+import { debeSubir } from './recambiosCloud'
 
 export { isSupabaseConfigured }
 
@@ -15,7 +16,10 @@ function devolucionToRow(d) {
     num_piezas: st.piezas || 0,
     valor_total: st.valor || 0,
     payload: d,
-    updated_at: d.actualizado || new Date().toISOString(),
+    updated_at: (() => {
+      const t = Date.parse(d.actualizado || d.creado || '')
+      return Number.isFinite(t) ? new Date(t).toISOString() : '1970-01-01T00:00:00.000Z'
+    })(),
   }
 }
 
@@ -44,31 +48,35 @@ function rowToDevolucion(row) {
 }
 
 export async function cloudUpsertDevolucion(item) {
-  if (!supabase) throw new Error('Supabase no configurado')
-  const row = devolucionToRow(item)
-  if (!row) throw new Error('Devolución sin id')
-  const { data, error } = await supabase
-    .from('devoluciones')
-    .upsert(row, { onConflict: 'local_id' })
-    .select()
-    .single()
-  if (error) throw error
-  return rowToDevolucion(data)
+  const res = await cloudUpsertDevolucionesBatch(item ? [item] : [])
+  if (!res.upserted) return null
+  return item
 }
 
 export async function cloudUpsertDevolucionesBatch(items = []) {
   if (!supabase) throw new Error('Supabase no configurado')
   const rows = (items || []).map(devolucionToRow).filter(Boolean)
-  if (!rows.length) return { upserted: 0 }
+  if (!rows.length) return { upserted: 0, omitidas: 0 }
+  const marcas = new Map()
   const CHUNK = 40
-  let upserted = 0
   for (let i = 0; i < rows.length; i += CHUNK) {
-    const chunk = rows.slice(i, i + CHUNK)
+    const slice = rows.slice(i, i + CHUNK).map((r) => r.local_id)
+    const { data, error } = await supabase
+      .from('devoluciones')
+      .select('local_id, updated_at')
+      .in('local_id', slice)
+    if (error) throw error
+    for (const row of data || []) marcas.set(row.local_id, row.updated_at || '')
+  }
+  const nuevas = rows.filter((r) => debeSubir(r.updated_at, marcas.has(r.local_id) ? marcas.get(r.local_id) : null))
+  let upserted = 0
+  for (let i = 0; i < nuevas.length; i += CHUNK) {
+    const chunk = nuevas.slice(i, i + CHUNK)
     const { error } = await supabase.from('devoluciones').upsert(chunk, { onConflict: 'local_id' })
     if (error) throw error
     upserted += chunk.length
   }
-  return { upserted }
+  return { upserted, omitidas: rows.length - nuevas.length }
 }
 
 export async function cloudListDevoluciones(limit = 500) {

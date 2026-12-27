@@ -2,6 +2,34 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase'
 
 export { isSupabaseConfigured }
 
+function marcaTiempo(r) {
+  const t = Date.parse(r?.actualizado || r?.creado || '')
+  return Number.isFinite(t) ? new Date(t).toISOString() : '1970-01-01T00:00:00.000Z'
+}
+
+/** true si esta copia es posterior a la de la nube, o si allí aún no existe. */
+export function debeSubir(localIso, remoteIso) {
+  if (remoteIso == null) return true
+  const local = Date.parse(localIso || '') || 0
+  const remote = Date.parse(remoteIso || '') || 0
+  return local > remote
+}
+
+async function marcasEnNube(ids) {
+  const map = new Map()
+  const CHUNK = 80
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const slice = ids.slice(i, i + CHUNK)
+    const { data, error } = await supabase
+      .from('recambios')
+      .select('local_id, updated_at')
+      .in('local_id', slice)
+    if (error) throw error
+    for (const row of data || []) map.set(row.local_id, row.updated_at || '')
+  }
+  return map
+}
+
 function recambioToRow(r) {
   if (!r) return null
   const localId = String(r.id || '')
@@ -33,7 +61,7 @@ function recambioToRow(r) {
     notas: r.notas || '',
     historial_estados: Array.isArray(r.historial_estados) ? r.historial_estados : [],
     payload: r,
-    updated_at: r.actualizado || new Date().toISOString(),
+    updated_at: marcaTiempo(r),
   }
 }
 
@@ -81,31 +109,26 @@ function rowToRecambio(row) {
 }
 
 export async function cloudUpsertRecambio(item) {
-  if (!supabase) throw new Error('Supabase no configurado')
-  const row = recambioToRow(item)
-  if (!row) throw new Error('Recambio sin id')
-  const { data, error } = await supabase
-    .from('recambios')
-    .upsert(row, { onConflict: 'local_id' })
-    .select()
-    .single()
-  if (error) throw error
-  return rowToRecambio(data)
+  const res = await cloudUpsertRecambiosBatch(item ? [item] : [])
+  if (!res.upserted) return null
+  return item
 }
 
 export async function cloudUpsertRecambiosBatch(items = []) {
   if (!supabase) throw new Error('Supabase no configurado')
   const rows = (items || []).map(recambioToRow).filter(Boolean)
-  if (!rows.length) return { upserted: 0 }
+  if (!rows.length) return { upserted: 0, omitidas: 0 }
+  const marcas = await marcasEnNube(rows.map((r) => r.local_id))
+  const nuevas = rows.filter((r) => debeSubir(r.updated_at, marcas.has(r.local_id) ? marcas.get(r.local_id) : null))
   const CHUNK = 80
   let upserted = 0
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    const chunk = rows.slice(i, i + CHUNK)
+  for (let i = 0; i < nuevas.length; i += CHUNK) {
+    const chunk = nuevas.slice(i, i + CHUNK)
     const { error } = await supabase.from('recambios').upsert(chunk, { onConflict: 'local_id' })
     if (error) throw error
     upserted += chunk.length
   }
-  return { upserted }
+  return { upserted, omitidas: rows.length - nuevas.length }
 }
 
 export async function cloudListRecambios(limit = 2000) {
