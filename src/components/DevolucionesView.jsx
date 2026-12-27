@@ -263,7 +263,7 @@ export default function DevolucionesView({ onChange }) {
     const st = statsDevolucion(selected)
     if (
       !window.confirm(
-        `¿Enviar los bultos?\n${st.bultos} bulto(s), ${st.piezas} pieza(s), ${money(st.valor)}.\nHasta ahora siguen en «A devolver». Al enviarlas pasarán a «Devuelto».`
+        `¿Enviar los bultos?\n${st.bultos} bulto(s), ${st.piezas} pieza(s), ${money(st.valor)}.\nHasta ahora están en «En bulto». Al enviarlas pasarán a «Devuelto».`
       )
     ) {
       return
@@ -271,7 +271,7 @@ export default function DevolucionesView({ onChange }) {
     setError('')
     try {
       efectuarDevolucion(selected.id)
-      setMsg('Bultos enviados. Las piezas en «A devolver» han pasado a «Devuelto». Cuando llegue el ingreso, márcalas como pagadas.')
+      setMsg('Bultos enviados. Las piezas en «En bulto» han pasado a «Devuelto». Cuando llegue el ingreso, márcalas como pagadas.')
       refresh()
       pushCloud()
     } catch (e) {
@@ -301,8 +301,8 @@ export default function DevolucionesView({ onChange }) {
         <div>
           <h3 className="dev-title">Devoluciones a BSH</h3>
           <p className="dev-sub">
-            Agrupa piezas “A devolver” en bultos (1/N). Siguen en «A devolver» hasta que envías
-            los bultos; entonces pasan a «Devuelto».
+            Agrupa piezas “A devolver” en bultos (1/N). Al guardarlas pasan a «En bulto».
+            Cuando envías los bultos pasan a «Devuelto».
           </p>
         </div>
         <div className="dev-toolbar-actions">

@@ -15,7 +15,7 @@ import {
   labelEstado,
   createRecambioManual,
 } from '../utils/recambios'
-import { listDevoluciones, sincronizarEstadoConBultos } from '../utils/devoluciones'
+import { listDevoluciones, sincronizarEstadoConBultos, buscarEnBultos } from '../utils/devoluciones'
 import RecambiosPdfImport from './RecambiosPdfImport'
 
 function formatMoney(n) {
@@ -139,6 +139,7 @@ export default function RecambiosView({ onChange }) {
       en_furgoneta: 0,
       utilizado: 0,
       a_devolver: 0,
+      en_bulto: 0,
       devuelto: 0,
       pagado: 0,
       consulta: 0,
@@ -666,12 +667,31 @@ export default function RecambiosView({ onChange }) {
                   <dd>{selected.fecha_factura || '—'}</dd>
                   <dt>Estado real</dt>
                   <dd>{labelEstado(selected.estado)}</dd>
+                  {(() => {
+                    const ubi = buscarEnBultos(selected.id)
+                    if (!ubi) return null
+                    const envio = ubi.estado === 'borrador'
+                      ? 'Sin enviar'
+                      : ubi.estado === 'cerrada'
+                        ? 'Cerrada'
+                        : 'Enviada'
+                    return (
+                      <>
+                        <dt>Bulto</dt>
+                        <dd>Bulto {ubi.label}</dd>
+                        <dt>Devolución</dt>
+                        <dd>{envio}. Ya está guardada en ese bulto.</dd>
+                      </>
+                    )
+                  })()}
                 </dl>
 
                 <div className="rec-actions">
                   <div className="rec-actions-label">Cambiar estado</div>
                   <div className="rec-actions-btns">
-                    {accionesDisponibles(selected).map((a) => (
+                    {accionesDisponibles(selected)
+                      .filter((a) => a.estado !== 'en_bulto')
+                      .map((a) => (
                       <button
                         key={a.estado}
                         type="button"

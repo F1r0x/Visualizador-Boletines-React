@@ -247,7 +247,7 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
           }
         })
         .sort((a, b) => {
-          const peso = (op) => (op.estado === 'a_devolver' && !op.bulto ? 0 : op.bulto ? 1 : 2)
+          const peso = (op) => (op.estado === 'a_devolver' && !op.bulto ? 0 : op.bulto || op.estado === 'en_bulto' ? 1 : 2)
           if (peso(a) !== peso(b)) return peso(a) - peso(b)
           const av = String(a.aviso).localeCompare(String(b.aviso), 'es', { numeric: true })
           if (av) return av
@@ -311,8 +311,9 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       let detalle = 'Este código no coincide con ninguna referencia de las facturas.'
       if (ubi) {
         const enviada = ubi.estado !== 'borrador' ? ' Esa devolución ya se envió.' : ''
-        detalle = `Ya está en el bulto ${ubi.label}.${enviada}`
-      } else if (otra?.estado === 'utilizado') detalle = 'Esa pieza está montada. No entra en la devolución.'
+        detalle = `Ya está guardada en el bulto ${ubi.label}.${enviada}`
+      } else if (otra?.estado === 'en_bulto') detalle = 'Figura como En bulto, pero no está en ninguno ahora mismo.'
+      else if (otra?.estado === 'utilizado') detalle = 'Esa pieza está montada. No entra en la devolución.'
       else if (otra?.estado === 'pedido') detalle = 'Aún figura como Pedido. Recíbela antes de devolverla.'
       else if (otra?.estado === 'devuelto' || otra?.estado === 'pagado') detalle = 'Esa pieza ya está devuelta.'
       setUltimo({
@@ -418,10 +419,10 @@ export default function EscanerView({ avisos = [], onChange, onIrDevoluciones })
       setUltimo(null)
       setMsg(
         res.yaEstaba
-          ? `Ya estaba en el ${donde}. Sigue en A devolver hasta que envíes los bultos.`
+          ? `Ya estaba en el ${donde}. Sigue en En bulto hasta que envíes la devolución.`
           : res.movido
-            ? `Movida al ${donde}. Sigue en A devolver hasta que envíes los bultos.`
-            : `Metida en el ${donde}. Sigue en A devolver hasta que envíes los bultos.`
+            ? `Movida al ${donde}. Sigue en En bulto hasta que envíes la devolución.`
+            : `Metida en el ${donde}. Pasa a En bulto hasta que envíes la devolución.`
       )
       recargar()
     } catch (e) {

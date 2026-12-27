@@ -119,6 +119,18 @@ export function buscarEnBultos(recambioId) {
   return null
 }
 
+function pasarAEnBulto(recambioId) {
+  let rec = getRecambio(recambioId)
+  if (!rec || rec.estado === 'en_bulto' || rec.estado === 'devuelto' || rec.estado === 'pagado') return
+  if (rec.estado !== 'a_devolver' && puedeCambiarEstado(rec.estado, 'a_devolver')) {
+    setEstadoRecambio(rec.id, 'a_devolver', { origen: 'en-bulto' })
+    rec = getRecambio(recambioId)
+  }
+  if (rec && rec.estado !== 'en_bulto' && puedeCambiarEstado(rec.estado, 'en_bulto')) {
+    setEstadoRecambio(rec.id, 'en_bulto', { origen: 'en-bulto' })
+  }
+}
+
 /** Mete la pieza en un bulto del borrador. No pasa a Devuelto. */
 export function meterPiezaEnBulto(recambioId, opts = {}) {
   const rec = getRecambio(recambioId)
@@ -132,13 +144,14 @@ export function meterPiezaEnBulto(recambioId, opts = {}) {
   if (previa && previa.estado !== 'borrador') {
     throw new Error(`Ya está en el bulto ${previa.label} y esa devolución ya se envió.`)
   }
-  if (rec.estado !== 'a_devolver') {
+  if (rec.estado !== 'a_devolver' && rec.estado !== 'en_bulto') {
     setEstadoRecambio(rec.id, 'a_devolver', { origen: 'escaner' })
   }
 
   let dev = loadAll().find((d) => d.estado === 'borrador')
   if (!dev) {
     dev = crearDevolucion({ recambioIds: [rec.id], notas: 'Creada al escanear' })
+    pasarAEnBulto(rec.id)
     return { dev, ubicacion: buscarEnBultos(rec.id), creado: true }
   }
 
@@ -154,10 +167,12 @@ export function meterPiezaEnBulto(recambioId, opts = {}) {
 
   const ya = buscarEnBultos(rec.id)
   if (ya?.bultoId === destId) {
+    pasarAEnBulto(rec.id)
     return { dev: getDevolucion(dev.id), ubicacion: ya, yaEstaba: true }
   }
   if (ya?.devolucionId === dev.id) {
     dev = moveItemToBulto(dev.id, rec.id, destId)
+    pasarAEnBulto(rec.id)
     return { dev, ubicacion: buscarEnBultos(rec.id), movido: true }
   }
 
@@ -167,6 +182,7 @@ export function meterPiezaEnBulto(recambioId, opts = {}) {
     return { ...b, items: [...(b.items || []), snapshotItem(fresco)] }
   })
   dev = updateDevolucion(dev.id, { bultos: next })
+  pasarAEnBulto(rec.id)
   return { dev, ubicacion: buscarEnBultos(rec.id) }
 }
 
@@ -207,6 +223,7 @@ export function crearDevolucion(opts = {}) {
   const list = loadAll()
   list.unshift(dev)
   saveAll(list)
+  for (const it of items) pasarAEnBulto(it.recambio_id)
   return dev
 }
 
@@ -247,7 +264,9 @@ export function añadirPiezasABorrador(recambioIds) {
     added += 1
   }
   if (!added) throw new Error('Esas piezas ya están en el bulto.')
-  return updateDevolucion(borrador.id, { bultos })
+  const saved = updateDevolucion(borrador.id, { bultos })
+  for (const r of recs) pasarAEnBulto(r.id)
+  return saved
 }
 
 export function updateDevolucion(id, patch) {
@@ -422,7 +441,7 @@ export function efectuarDevolucion(devId) {
         continue
       }
       if (r.estado === 'devuelto' || r.estado === 'pagado') continue
-      if (r.estado === 'a_devolver') {
+      if (r.estado === 'en_bulto' || r.estado === 'a_devolver') {
         cambios.push({
           id: r.id,
           estado: 'devuelto',
@@ -430,7 +449,7 @@ export function efectuarDevolucion(devId) {
         })
       } else {
         errores.push(
-          `${it.material || it.recambio_id} está en «${labelEstado(r.estado)}», no en «A devolver». No se envía el bulto y no se cambia ninguna pieza.`
+          `${it.material || it.recambio_id} está en «${labelEstado(r.estado)}», no en «En bulto». No se envía el bulto y no se cambia ninguna pieza.`
         )
       }
     }
@@ -455,9 +474,9 @@ export function efectuarDevolucion(devId) {
 }
 
 /**
- * Una pieza dentro de un bulto sin enviar está «A devolver», no en la furgoneta.
- * Solo pasa a «Devuelto» si ese bulto ya se envió. Si el envío no llegó a
- * completarse, se deshace el cambio prematuro.
+ * Dentro de un bulto sin enviar el estado es «En bulto».
+ * «A devolver» es lo que todavía no se ha guardado en ninguno.
+ * «Devuelto» solo si ese bulto ya se envió.
  */
 export function sincronizarEstadoConBultos() {
   const devs = loadAll()
@@ -481,15 +500,19 @@ export function sincronizarEstadoConBultos() {
   for (const r of listRecambios()) {
     const id = String(r.id)
     if (enviados.has(id)) {
-      if (r.estado === 'a_devolver') {
+      if ((r.estado === 'en_bulto' || r.estado === 'a_devolver') && puedeCambiarEstado(r.estado, 'devuelto')) {
         cambios.push({ id: r.id, estado: 'devuelto', origen: 'bultos-enviados' })
       }
       continue
     }
     if (enBorrador.has(id)) {
-      if (r.estado !== 'a_devolver' && puedeCambiarEstado(r.estado, 'a_devolver')) {
-        cambios.push({ id: r.id, estado: 'a_devolver', origen: 'en-bulto' })
+      if (r.estado !== 'en_bulto' && puedeCambiarEstado(r.estado, 'en_bulto')) {
+        cambios.push({ id: r.id, estado: 'en_bulto', origen: 'en-bulto' })
       }
+      continue
+    }
+    if (r.estado === 'en_bulto') {
+      cambios.push({ id: r.id, estado: 'a_devolver', origen: 'fuera-de-bulto' })
       continue
     }
     if (r.estado !== 'devuelto') continue

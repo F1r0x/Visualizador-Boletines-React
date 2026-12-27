@@ -6,7 +6,8 @@
  *   recibido      → material recibido
  *   en_furgoneta  → stock propio (lo guardas)
  *   utilizado     → montado en un aviso / reparación
- *   a_devolver    → sobra, devolver a BSH a fin de mes
+ *   a_devolver    → sobra, devolver a BSH, todavía sin meter en un bulto
+ *   en_bulto      → ya guardada en un bulto, la devolución aún no se ha enviado
  *   devuelto      → ya enviado en una devolución, pendiente de cobro
  *   pagado        → BSH ha abonado el importe
  *   consulta      → incidencia (no llegó, error, reclamación a BSH) — color rojizo
@@ -21,6 +22,7 @@ export const ESTADOS_RECAMBIO = [
   'en_furgoneta',
   'utilizado',
   'a_devolver',
+  'en_bulto',
   'devuelto',
   'pagado',
   'consulta',
@@ -32,6 +34,7 @@ export const ESTADO_LABEL = {
   en_furgoneta: 'En furgoneta',
   utilizado: 'Utilizado',
   a_devolver: 'A devolver',
+  en_bulto: 'En bulto',
   devuelto: 'Devuelto',
   pagado: 'Pagado',
   consulta: 'Consulta',
@@ -43,6 +46,7 @@ export const ESTADO_COLOR = {
   en_furgoneta: '#8b5cf6',
   utilizado: '#22c55e',
   a_devolver: '#f59e0b',
+  en_bulto: '#ea580c',
   devuelto: '#64748b',
   pagado: '#14b8a6',
   consulta: '#ef4444',
@@ -50,13 +54,14 @@ export const ESTADO_COLOR = {
 
 export const TRANSICIONES = {
   pedido: ['recibido', 'consulta', 'en_furgoneta', 'a_devolver'],
-  recibido: ['en_furgoneta', 'utilizado', 'a_devolver', 'consulta', 'pedido'],
-  en_furgoneta: ['utilizado', 'a_devolver', 'recibido', 'consulta'],
-  utilizado: ['en_furgoneta', 'a_devolver', 'recibido'],
-  a_devolver: ['en_furgoneta', 'utilizado', 'recibido', 'consulta', 'devuelto'],
-  devuelto: ['pagado', 'a_devolver'],
+  recibido: ['en_furgoneta', 'utilizado', 'a_devolver', 'en_bulto', 'consulta', 'pedido'],
+  en_furgoneta: ['utilizado', 'a_devolver', 'en_bulto', 'recibido', 'consulta'],
+  utilizado: ['en_furgoneta', 'a_devolver', 'en_bulto', 'recibido'],
+  a_devolver: ['en_bulto', 'en_furgoneta', 'utilizado', 'recibido', 'consulta', 'devuelto'],
+  en_bulto: ['devuelto', 'a_devolver'],
+  devuelto: ['pagado', 'a_devolver', 'en_bulto'],
   pagado: ['devuelto'],
-  consulta: ['pedido', 'recibido', 'en_furgoneta', 'utilizado', 'a_devolver'],
+  consulta: ['pedido', 'recibido', 'en_furgoneta', 'utilizado', 'a_devolver', 'en_bulto'],
 }
 
 export function puedeCambiarEstado(desde, hacia) {
@@ -571,6 +576,7 @@ export function statsRecambios() {
     en_furgoneta: 0,
     utilizado: 0,
     a_devolver: 0,
+    en_bulto: 0,
     devuelto: 0,
     pagado: 0,
     consulta: 0,
